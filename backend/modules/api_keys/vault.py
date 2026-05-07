@@ -1,0 +1,40 @@
+import os
+from cryptography.fernet import Fernet
+from backend.database import get_connection
+
+
+def _fernet() -> Fernet:
+    key = os.environ.get("FERNET_KEY")
+    if not key:
+        raise RuntimeError("FERNET_KEY environment variable is not set")
+    return Fernet(key.encode())
+
+
+async def get_key(provider: str) -> str | None:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT encrypted_key FROM api_keys WHERE provider = ?", (provider,)
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return _fernet().decrypt(row["encrypted_key"].encode()).decode()
+
+
+async def set_key(provider: str, plaintext: str) -> None:
+    encrypted = _fernet().encrypt(plaintext.encode()).decode()
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO api_keys (provider, encrypted_key) VALUES (?, ?)"
+        " ON CONFLICT(provider) DO UPDATE SET encrypted_key = excluded.encrypted_key",
+        (provider, encrypted),
+    )
+    conn.commit()
+    conn.close()
+
+
+async def delete_key(provider: str) -> None:
+    conn = get_connection()
+    conn.execute("DELETE FROM api_keys WHERE provider = ?", (provider,))
+    conn.commit()
+    conn.close()
