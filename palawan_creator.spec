@@ -1,6 +1,4 @@
 # PyInstaller spec for PalawanCreator.exe
-# Run: pyinstaller palawan_creator.spec --clean --noconfirm
-
 import os
 from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 
@@ -15,31 +13,41 @@ hiddenimports = (
     collect_submodules('starlette') +
     collect_submodules('apscheduler') +
     collect_submodules('edge_tts') +
-    collect_submodules('tzdata') +
+    collect_submodules('anyio') +
+    collect_submodules('httpx') +
+    collect_submodules('cryptography') +
     [
         'zoneinfo',
+        'tzdata',
         'sqlite3',
+        '_sqlite3',
         'multipart',
         'aiofiles',
         'feedparser',
-        'cryptography.fernet',
         'websockets',
-        'httpx',
         'pystray',
         'PIL',
         'PIL.Image',
+        'PIL._imaging',
+        'pkg_resources',
+        'email.mime.text',
+        'email.mime.multipart',
+        'ctypes',
+        'ctypes.wintypes',
     ]
 )
 
 datas = [
-    ('frontend/dist',          'frontend/dist'),
-    ('frontend/public',        'frontend/public'),
-    ('backend',                'backend'),
+    ('frontend/dist',   'frontend/dist'),
+    ('frontend/public', 'frontend/public'),
 ]
 
-# Bundle ffmpeg.exe if present in project root
+# Bundle ffmpeg.exe only if it exists
 if os.path.exists('ffmpeg.exe'):
     datas.append(('ffmpeg.exe', '.'))
+    print("[spec] ffmpeg.exe will be bundled.")
+else:
+    print("[spec] WARNING: ffmpeg.exe not found — video assembly won't work in the exe.")
 
 a = Analysis(
     ['launcher.py'],
@@ -53,7 +61,7 @@ a = Analysis(
     excludes=[
         'matplotlib', 'numpy', 'pandas', 'scipy',
         'IPython', 'jupyter', 'notebook', 'docutils',
-        'test', 'unittest',
+        'test', 'unittest', 'distutils',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
@@ -77,6 +85,6 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=False,  # no terminal window for end users; errors go to startup.log
     icon='frontend/public/favicon.jpg',
 )
