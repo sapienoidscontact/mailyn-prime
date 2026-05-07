@@ -29,10 +29,8 @@ export default function App() {
     <div className="flex h-screen overflow-hidden">
       {/* Sidebar */}
       <aside className="w-52 bg-gray-800 flex flex-col shrink-0 border-r border-gray-700">
-        <div className="px-4 py-5 border-b border-gray-700">
-          <span className="text-emerald-400 font-bold text-sm tracking-wide">
-            PALAWAN CREATOR
-          </span>
+        <div className="px-3 py-4 border-b border-gray-700 flex items-center justify-center">
+          <img src="/logo.png" alt="Palawan Creator" className="w-full object-contain h-10" />
         </div>
 
         <nav className="flex-1 overflow-y-auto py-2">
