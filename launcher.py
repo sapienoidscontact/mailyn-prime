@@ -108,7 +108,13 @@ except Exception as e:
 # ── Start server ──────────────────────────────────────────────────────────────
 def _run_server():
     try:
-        uvicorn.run(app, host='127.0.0.1', port=8000, log_level='warning')
+        uvicorn.run(
+            app,
+            host='127.0.0.1',
+            port=8000,
+            log_config=None,   # disable uvicorn's dictConfig — it breaks when frozen
+            access_log=False,
+        )
     except Exception as e:
         log(f"Server crashed: {e}")
 
