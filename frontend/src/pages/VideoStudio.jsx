@@ -18,8 +18,9 @@ function ClipSearch() {
     try {
       const res  = await fetch(`/api/video/search-clips?query=${encodeURIComponent(query)}&limit=3`)
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.detail || 'Search failed')
+        let msg = 'Search failed'
+        try { const err = await res.json(); msg = err.detail || msg } catch {}
+        throw new Error(msg)
       }
       const data = await res.json()
       setClips(data.clips)
@@ -105,8 +106,9 @@ function AssemblePanel() {
         body: JSON.stringify({ task_id: Number(taskId), pillar }),
       })
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.detail || 'Assembly failed')
+        let msg = 'Assembly failed'
+        try { const err = await res.json(); msg = err.detail || msg } catch {}
+        throw new Error(msg)
       }
       const data = await res.json()
       setResult(data)

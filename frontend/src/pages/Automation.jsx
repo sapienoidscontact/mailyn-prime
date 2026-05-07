@@ -375,13 +375,18 @@ export default function Automation() {
     return () => clearInterval(id)
   }, [fetchStatus, fetchHistory])
 
+  const safeJson = async (res) => {
+    try { return await res.json() }
+    catch { return { detail: `Server error (${res.status})` } }
+  }
+
   const apiCall = async (path, method = 'POST', body = null) => {
     setError('')
     try {
       const opts = { method, headers: { 'Content-Type': 'application/json' } }
       if (body) opts.body = JSON.stringify(body)
       const res  = await fetch(`/api/automation/${path}`, opts)
-      const data = await res.json()
+      const data = await safeJson(res)
       if (!res.ok) throw new Error(data.detail ?? 'Request failed')
       await fetchStatus()
       return data
@@ -404,7 +409,7 @@ export default function Automation() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pillar, topic }),
       })
-      const data = await res.json()
+      const data = await safeJson(res)
       if (!res.ok) throw new Error(data.detail ?? 'Run failed')
       setLastResult(data)
       await fetchHistory()

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, WebSocket
+from fastapi import APIRouter, HTTPException, WebSocket
 from pydantic import BaseModel
 
 from backend.modules.voice_assistant.listener import handle_voice_ws
@@ -33,6 +33,8 @@ async def tts_preview(req: TTSRequest):
     from fastapi.responses import Response, JSONResponse
     if req.return_timestamps:
         audio, timestamps = await text_to_audio_with_timestamps(req.text)
+        if not audio:
+            raise HTTPException(status_code=503, detail="TTS generation failed — edge-tts returned empty audio. Check internet connection.")
         import base64
         return JSONResponse({
             "audio_b64":  base64.b64encode(audio).decode(),
@@ -40,6 +42,8 @@ async def tts_preview(req: TTSRequest):
             "word_count": len(timestamps),
         })
     audio = await text_to_audio(req.text)
+    if not audio:
+        raise HTTPException(status_code=503, detail="TTS generation failed — edge-tts returned empty audio. Check internet connection.")
     return Response(content=audio, media_type="audio/mpeg")
 
 

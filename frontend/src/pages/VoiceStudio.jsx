@@ -26,8 +26,9 @@ export default function VoiceStudio() {
         body: JSON.stringify({ text }),
       })
       if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.detail || 'TTS failed')
+        let msg = 'TTS failed'
+        try { const err = await res.json(); msg = err.detail || msg } catch {}
+        throw new Error(msg)
       }
       const blob = await res.blob()
       const url  = URL.createObjectURL(blob)

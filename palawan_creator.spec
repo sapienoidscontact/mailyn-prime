@@ -16,6 +16,8 @@ hiddenimports = (
     collect_submodules('anyio') +
     collect_submodules('httpx') +
     collect_submodules('cryptography') +
+    collect_submodules('aiohttp') +
+    collect_submodules('gtts') +
     [
         'zoneinfo',
         'tzdata',
@@ -34,6 +36,14 @@ hiddenimports = (
         'email.mime.multipart',
         'ctypes',
         'ctypes.wintypes',
+        'requests',
+        'six',
+        'gtts',
+        'gtts.tts',
+        'gtts.lang',
+        'gtts.tokenizer',
+        'gtts.tokenizer.core',
+        'gtts.tokenizer.symbols',
     ]
 )
 
