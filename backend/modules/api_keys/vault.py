@@ -38,3 +38,21 @@ async def delete_key(provider: str) -> None:
     conn.execute("DELETE FROM api_keys WHERE provider = ?", (provider,))
     conn.commit()
     conn.close()
+
+
+async def get_setting(key: str) -> str | None:
+    conn = get_connection()
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return row["value"] if row else None
+
+
+async def set_setting(key: str, value: str) -> None:
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+    conn.commit()
+    conn.close()

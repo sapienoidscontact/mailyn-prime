@@ -3,7 +3,7 @@ from pathlib import Path
 
 import httpx
 
-from backend.modules.api_keys.vault import get_key
+from backend.modules.api_keys.vault import get_key, get_setting
 
 logger = logging.getLogger(__name__)
 
@@ -13,9 +13,14 @@ _POLL_MAX      = 24  # max polls before timeout (~2 minutes)
 
 
 async def _credentials() -> tuple[str, str] | None:
-    """Return (ig_user_id, access_token) or None if not configured."""
-    ig_user_id    = await get_key("ig_user_id")
-    access_token  = await get_key("instagram")
+    """Return (ig_user_id, access_token) for the active account, or None."""
+    active = await get_setting("active_ig_account") or "1"
+    if active == "2":
+        ig_user_id   = await get_key("ig_user_id_2")
+        access_token = await get_key("instagram_2")
+    else:
+        ig_user_id   = await get_key("ig_user_id")
+        access_token = await get_key("instagram")
     if ig_user_id and access_token:
         return ig_user_id, access_token
     return None
