@@ -11,6 +11,12 @@ data/
 *.sqlite-wal
 *.sqlite-shm
 
+# PyInstaller build output
+dist/
+build/
+*.spec.bak
+ffmpeg.exe
+
 # Python
 __pycache__/
 *.py[cod]
