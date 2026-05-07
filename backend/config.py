@@ -13,9 +13,6 @@ NICHE_LOCK_PASSWORD = "7222"
 
 TTS_VOICE = "fil-PH-BlessicaNeural"
 
-OLLAMA_BASE_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-OLLAMA_MODEL    = os.environ.get("OLLAMA_MODEL", "llama3.2")
-
 # Public URL for Instagram media uploads (must be accessible from Instagram servers)
 # Example: "https://yourdomain.com" or an ngrok tunnel URL
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")

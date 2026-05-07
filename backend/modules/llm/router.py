@@ -1,17 +1,16 @@
 import logging
-from backend.modules.llm import ollama, gemini, openrouter
+from backend.modules.llm import gemini, openrouter
 
 logger = logging.getLogger(__name__)
 
 _PROVIDERS = [
-    ("ollama", ollama.generate),
-    ("gemini", gemini.generate),
-    ("openrouter", openrouter.generate),
+    ("gemini",      gemini.generate),
+    ("openrouter",  openrouter.generate),
 ]
 
 
 async def generate(system_prompt: str, user_prompt: str) -> str:
-    """Ollama → Gemini → OpenRouter fallback chain."""
+    """Gemini (primary + backup) → OpenRouter fallback chain."""
     last_error: Exception | None = None
     for name, fn in _PROVIDERS:
         try:

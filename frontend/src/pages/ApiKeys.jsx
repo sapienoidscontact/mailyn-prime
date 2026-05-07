@@ -269,7 +269,7 @@ export default function ApiKeys() {
       </Section>
 
       <p className="text-xs text-gray-600">
-        LLM order: Ollama (local) → Gemini primary → Gemini backup → OpenRouter
+        LLM order: Gemini primary → Gemini backup → OpenRouter
       </p>
     </div>
   )

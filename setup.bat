@@ -23,7 +23,7 @@ echo  Do not close this window.
 echo.
 
 :: ── Step 1: Install Docker if missing ────────────────────────────────────────
-echo  [1/6]  Checking Docker Desktop...
+echo  [1/5]  Checking Docker Desktop...
 docker --version >nul 2>&1
 if %errorlevel% neq 0 (
     echo         Docker not installed. Downloading now ^(~600 MB^)...
@@ -54,7 +54,7 @@ echo         Docker is installed.
 
 :: ── Step 2: Start Docker if not running ──────────────────────────────────────
 echo.
-echo  [2/6]  Starting Docker Desktop...
+echo  [2/5]  Starting Docker Desktop...
 docker info >nul 2>&1
 if %errorlevel% neq 0 (
     echo         Launching Docker Desktop — please wait...
@@ -96,7 +96,7 @@ echo         Docker is running.
 
 :: ── Step 3: Create .env if missing ───────────────────────────────────────────
 echo.
-echo  [3/6]  Checking configuration...
+echo  [3/5]  Checking configuration...
 if not exist ".env" (
     if exist ".env.example" (
         copy /Y ".env.example" ".env" >nul
@@ -119,7 +119,7 @@ if %errorlevel% neq 0 (
     echo   2. Get a free key at https://aistudio.google.com/apikey
     echo   3. Paste it after GEMINI_API_KEY=
     echo.
-    echo   The app works without it using local AI ^(Ollama^).
+    echo   The app works without it too.
     echo   Press any key to continue...
     echo  --------------------------------------------------------
     pause >nul
@@ -129,7 +129,7 @@ if %errorlevel% neq 0 (
 
 :: ── Step 4: Build containers ──────────────────────────────────────────────────
 echo.
-echo  [4/6]  Building the app...
+echo  [4/5]  Building the app...
 echo         First run downloads Python, Node.js and FFmpeg.
 echo         This takes 10-20 minutes. Please wait.
 echo.
@@ -151,24 +151,9 @@ if %errorlevel% neq 0 (
 echo.
 echo         App built and started.
 
-:: ── Step 5: Download AI model ─────────────────────────────────────────────────
+:: ── Step 5: Wait for app to be ready ─────────────────────────────────────────
 echo.
-echo  [5/6]  Downloading AI model ^(llama3.2, ~2 GB^)...
-echo         This is a one-time download. May take 10-30 minutes.
-echo.
-docker compose exec ollama ollama pull llama3.2
-if %errorlevel% neq 0 (
-    echo.
-    echo         Could not download AI model right now.
-    echo         App will use Gemini API as the AI instead.
-    echo         You can download it later by running this in Command Prompt:
-    echo           docker compose exec ollama ollama pull llama3.2
-    echo.
-)
-
-:: ── Step 6: Wait for app to be ready ─────────────────────────────────────────
-echo.
-echo  [6/6]  Waiting for app to be ready...
+echo  [5/5]  Waiting for app to be ready...
 set TRIES=0
 :health_wait
 set /a TRIES+=1
