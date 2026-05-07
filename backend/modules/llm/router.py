@@ -1,16 +1,20 @@
 import logging
-from backend.modules.llm import gemini, openrouter
+from backend.modules.llm import gemini, groq, openrouter, pollinations
 
 logger = logging.getLogger(__name__)
 
+# Ordered fallback chain — first success wins.
+# Pollinations is last: free, no key, always available.
 _PROVIDERS = [
-    ("gemini",      gemini.generate),
-    ("openrouter",  openrouter.generate),
+    ("gemini",       gemini.generate),
+    ("groq",         groq.generate),
+    ("openrouter",   openrouter.generate),
+    ("pollinations", pollinations.generate),
 ]
 
 
 async def generate(system_prompt: str, user_prompt: str) -> str:
-    """Gemini (primary + backup) → OpenRouter fallback chain."""
+    """Try each provider in order until one succeeds."""
     last_error: Exception | None = None
     for name, fn in _PROVIDERS:
         try:

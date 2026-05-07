@@ -196,10 +196,37 @@ export default function ApiKeys() {
         </div>
       )}
 
+      {/* ── LLM chain status banner ────────────────────────────── */}
+      <div className="bg-gray-800 rounded-xl px-4 py-3">
+        <p className="text-xs text-gray-400 mb-2 font-semibold uppercase tracking-wide">AI Fallback Chain</p>
+        <div className="flex flex-wrap gap-2 items-center text-xs">
+          {[
+            { label: 'Gemini',       ok: status.gemini?.configured || status.gemini_2?.configured },
+            { label: 'Groq',         ok: status.groq?.configured },
+            { label: 'OpenRouter',   ok: status.openrouter?.configured },
+            { label: 'Pollinations', ok: true, free: true },
+          ].map((p, i, arr) => (
+            <span key={p.label} className="flex items-center gap-1.5">
+              <span className={`px-2 py-0.5 rounded-full font-medium ${
+                p.free ? 'bg-blue-900/50 text-blue-300 border border-blue-700/50' :
+                p.ok   ? 'bg-emerald-900/50 text-emerald-300 border border-emerald-700/50' :
+                         'bg-gray-700 text-gray-500'
+              }`}>
+                {p.label}{p.free ? ' (free)' : ''}
+              </span>
+              {i < arr.length - 1 && <span className="text-gray-600">→</span>}
+            </span>
+          ))}
+        </div>
+        <p className="text-xs text-gray-600 mt-2">
+          Pollinations is always active with no key — the app will always have a working AI.
+        </p>
+      </div>
+
       {/* ── Gemini ─────────────────────────────────────────────── */}
       <Section
         title="Gemini API Keys"
-        note="Primary key is used first. If it hits a quota or rate limit, the backup key takes over automatically. The app works fine with just one."
+        note="Fastest and most capable. Primary key used first — backup auto-activates on quota errors. Free at aistudio.google.com/apikey"
       >
         <KeyRow
           provider="gemini"
@@ -214,6 +241,22 @@ export default function ApiKeys() {
           label="Backup Key"
           note="Auto-failover when primary hits quota (429)"
           configured={status.gemini_2?.configured ?? false}
+          onSave={handleSave}
+          onDelete={handleDelete}
+        />
+      </Section>
+
+      {/* ── Groq ───────────────────────────────────────────────── */}
+      <Section
+        title="Groq"
+        badge="Free tier"
+        note="Very fast. Free account at console.groq.com — no credit card needed. 14,400 requests/day."
+      >
+        <KeyRow
+          provider="groq"
+          label="Groq API Key"
+          note="Free at console.groq.com → API Keys → Create API Key"
+          configured={status.groq?.configured ?? false}
           onSave={handleSave}
           onDelete={handleDelete}
         />
@@ -261,7 +304,7 @@ export default function ApiKeys() {
         <KeyRow
           provider="openrouter"
           label="OpenRouter"
-          note="Last-resort LLM fallback if both Ollama and Gemini fail"
+          note="Access to 100+ models. Free models available at openrouter.ai"
           configured={status.openrouter?.configured ?? false}
           onSave={handleSave}
           onDelete={handleDelete}
@@ -269,7 +312,7 @@ export default function ApiKeys() {
       </Section>
 
       <p className="text-xs text-gray-600">
-        LLM order: Gemini primary → Gemini backup → OpenRouter
+        LLM order: Gemini → Groq → OpenRouter → Pollinations (always free, no key)
       </p>
     </div>
   )

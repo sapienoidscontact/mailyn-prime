@@ -6,6 +6,7 @@ router = APIRouter(prefix="/api/keys", tags=["api-keys"])
 
 PROVIDERS = [
     "gemini", "gemini_2",
+    "groq",
     "openrouter",
     "instagram", "ig_user_id",
     "instagram_2", "ig_user_id_2",
