@@ -38,6 +38,38 @@ RSS_FEEDS = [
     },
 ]
 
+# Per-pillar targeted search feeds for the Video Studio
+_PILLAR_FEEDS = {
+    "BALITA_NGAYON": [
+        "https://news.google.com/rss/search?q=palawan+news+today&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=puerto+princesa+latest&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "JOB_ALERT": [
+        "https://news.google.com/rss/search?q=philippines+jobs+hiring+2026+DOLE&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=TESDA+free+training+philippines+2026&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "OFW_PAMILYA": [
+        "https://news.google.com/rss/search?q=OFW+philippines+news+2026&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=OWWA+overseas+Filipino+workers+benefits&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "LUTONG_PALAWAN": [
+        "https://news.google.com/rss/search?q=filipino+food+trending+recipe+2026&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=palawan+cuisine+food+viral&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "HIWAGA_KALIKASAN": [
+        "https://news.google.com/rss/search?q=palawan+wildlife+nature+discovery&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=philippines+nature+science+biodiversity&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "KALIKASAN_PALAWAN": [
+        "https://news.google.com/rss/search?q=palawan+environment+conservation+El+Nido&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=philippines+coral+reef+ocean+pollution&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+    "GOV_SCHEMES": [
+        "https://news.google.com/rss/search?q=philippines+government+program+benefits+2026&hl=en-PH&gl=PH&ceid=PH:en",
+        "https://news.google.com/rss/search?q=4Ps+SSS+Philhealth+CHED+scholarship+Philippines&hl=en-PH&gl=PH&ceid=PH:en",
+    ],
+}
+
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -74,6 +106,33 @@ def _fetch_feed(feed: dict) -> list[dict]:
     except Exception as exc:
         logger.warning("rss_fetch source=%s error=%s", feed["name"], exc)
         return []
+
+
+async def fetch_for_pillar(pillar: str, max_results: int = 8) -> list[str]:
+    """
+    Fetch recent news headlines for a specific pillar using targeted Google News RSS.
+    Returns plain headline strings, newest first.
+    """
+    urls = _PILLAR_FEEDS.get(pillar, [])
+    if not urls:
+        return []
+    loop = asyncio.get_event_loop()
+    fake_feeds = [{"name": pillar, "url": u} for u in urls]
+    batches = await asyncio.gather(
+        *[loop.run_in_executor(_executor, _fetch_feed, f) for f in fake_feeds]
+    )
+    seen: set[str] = set()
+    headlines: list[str] = []
+    for batch in batches:
+        for article in batch:
+            title = article["title"]
+            if title not in seen:
+                seen.add(title)
+                # Strip the " - Source Name" suffix Google News appends
+                clean = re.sub(r"\s*[-–]\s*\S+\s*$", "", title).strip()
+                headlines.append(clean or title)
+    logger.info("fetch_for_pillar pillar=%s headlines=%d", pillar, len(headlines))
+    return headlines[:max_results]
 
 
 async def fetch_all() -> list[dict]:

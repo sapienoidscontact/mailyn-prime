@@ -1,9 +1,25 @@
 import asyncio
 import logging
+import os
 import re
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+_ffmpeg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ffmpeg_asm")
+import shutil as _shutil
+_PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
+_FFMPEG_BIN = _shutil.which("ffmpeg") or str(_PROJECT_ROOT / "ffmpeg.exe")
+
+
+async def _run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
+    resolved = [_FFMPEG_BIN if c == "ffmpeg" else c for c in cmd]
+    loop = asyncio.get_event_loop()
+    def _sync():
+        r = subprocess.run(resolved, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        return r.returncode, r.stderr
+    return await loop.run_in_executor(_ffmpeg_pool, _sync)
 
 from backend.config import MEDIA_DIR
 
@@ -53,18 +69,11 @@ async def assemble(
     out_path = _VIDEO_DIR / f"{output_name}.mp4"
 
     # ── probe audio duration ──────────────────────────────────────────────────
-    probe = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "quiet",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
-        str(audio_path),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    stdout, _ = await probe.communicate()
-    try:
-        duration = float(stdout.decode().strip())
-    except (ValueError, AttributeError):
+    _, probe_err = await _run_ffmpeg(["ffmpeg", "-i", str(audio_path)])
+    m = re.search(r"Duration:\s+(\d+):(\d+):(\d+\.?\d*)", probe_err.decode(errors="ignore"))
+    if m:
+        duration = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    else:
         duration = 30.0
 
     # ── write SRT if timestamps supplied ─────────────────────────────────────
@@ -140,16 +149,11 @@ async def assemble(
 
     logger.info("ffmpeg assemble output=%s duration=%.1fs", out_path.name, duration)
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _, stderr = await proc.communicate()
+    rc, stderr = await _run_ffmpeg(cmd)
 
-    if proc.returncode != 0:
+    if rc != 0:
         logger.error("ffmpeg failed: %s", stderr.decode()[-500:])
-        raise RuntimeError(f"FFmpeg returned {proc.returncode}")
+        raise RuntimeError(f"FFmpeg returned {rc}")
 
     size = out_path.stat().st_size if out_path.exists() else 0
     if size < 10_240:
