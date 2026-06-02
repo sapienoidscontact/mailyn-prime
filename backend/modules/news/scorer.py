@@ -1,10 +1,13 @@
+import asyncio
 import json
 import logging
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 12  # max articles per LLM call
+BATCH_SIZE        = 12  # max articles per LLM call
+_MAX_CONCURRENCY  = 4   # max simultaneous LLM scoring calls (respects free-tier RPM)
 
 # ── System Prompt ─────────────────────────────────────────────────────────────
 
@@ -81,13 +84,6 @@ Sort scored_articles by composite_score descending.\
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 def _build_user_prompt(articles: list[dict]) -> str:
@@ -147,23 +143,36 @@ async def _score_batch(articles: list[dict], max_retries: int = 3) -> dict:
 # ── Public API ────────────────────────────────────────────────────────────────
 
 async def score_articles(articles: list[dict]) -> dict:
-    """Score a list of articles through the 4-axis Constitutional Safety Stack."""
+    """
+    Score a list of articles through the 4-axis Constitutional Safety Stack.
+
+    Articles are split into batches of BATCH_SIZE and scored concurrently
+    (up to _MAX_CONCURRENCY at a time) to stay within free-tier API rate limits
+    while still being significantly faster than sequential scoring.
+    """
     if not articles:
         return {"scored_articles": [], "top_pick": None, "blocked_count": 0, "post_count": 0}
 
-    if len(articles) <= BATCH_SIZE:
-        result = await _score_batch(articles)
+    batches = [articles[i:i + BATCH_SIZE] for i in range(0, len(articles), BATCH_SIZE)]
+
+    if len(batches) == 1:
+        result = await _score_batch(batches[0])
         logger.info(
             "scorer total=%d post=%d blocked=%d",
             len(articles), result.get("post_count", 0), result.get("blocked_count", 0),
         )
         return result
 
-    # Multiple batches
-    batches = [articles[i:i + BATCH_SIZE] for i in range(0, len(articles), BATCH_SIZE)]
-    results = []
-    for batch in batches:
-        results.append(await _score_batch(batch))
+    # Multiple batches — run concurrently, capped at _MAX_CONCURRENCY so we
+    # don't hammer the free-tier LLM API with too many simultaneous requests.
+    sem = asyncio.Semaphore(_MAX_CONCURRENCY)
+
+    async def _rate_limited(batch: list[dict]) -> dict:
+        async with sem:
+            return await _score_batch(batch)
+
+    logger.info("scorer starting %d batches (concurrency cap=%d)", len(batches), _MAX_CONCURRENCY)
+    results = list(await asyncio.gather(*(_rate_limited(b) for b in batches)))
 
     merged = _merge_batches(results)
     logger.info(

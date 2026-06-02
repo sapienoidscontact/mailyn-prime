@@ -1,6 +1,6 @@
-# PyInstaller spec for PalawanCreator.exe
+# PyInstaller spec — backend server only (spawned by Electron)
 import os
-from PyInstaller.utils.hooks import collect_submodules, collect_data_files
+from PyInstaller.utils.hooks import collect_submodules
 
 block_cipher = None
 
@@ -19,31 +19,12 @@ hiddenimports = (
     collect_submodules('aiohttp') +
     collect_submodules('gtts') +
     [
-        'zoneinfo',
-        'tzdata',
-        'sqlite3',
-        '_sqlite3',
-        'multipart',
-        'aiofiles',
-        'feedparser',
-        'websockets',
-        'pystray',
-        'PIL',
-        'PIL.Image',
-        'PIL._imaging',
-        'pkg_resources',
-        'email.mime.text',
-        'email.mime.multipart',
-        'ctypes',
-        'ctypes.wintypes',
-        'requests',
-        'six',
-        'gtts',
-        'gtts.tts',
-        'gtts.lang',
-        'gtts.tokenizer',
-        'gtts.tokenizer.core',
-        'gtts.tokenizer.symbols',
+        'zoneinfo', 'tzdata', 'sqlite3', '_sqlite3',
+        'multipart', 'aiofiles', 'feedparser', 'websockets',
+        'email.mime.text', 'email.mime.multipart',
+        'ctypes', 'ctypes.wintypes', 'requests', 'six',
+        'gtts', 'gtts.tts', 'gtts.lang',
+        'gtts.tokenizer', 'gtts.tokenizer.core', 'gtts.tokenizer.symbols',
     ]
 )
 
@@ -52,15 +33,12 @@ datas = [
     ('frontend/public', 'frontend/public'),
 ]
 
-# Bundle ffmpeg.exe only if it exists
 if os.path.exists('ffmpeg.exe'):
     datas.append(('ffmpeg.exe', '.'))
-    print("[spec] ffmpeg.exe will be bundled.")
-else:
-    print("[spec] WARNING: ffmpeg.exe not found — video assembly won't work in the exe.")
+    print('[spec] ffmpeg.exe bundled.')
 
 a = Analysis(
-    ['launcher.py'],
+    ['backend_server.py'],
     pathex=['.'],
     binaries=[],
     datas=datas,
@@ -71,7 +49,7 @@ a = Analysis(
     excludes=[
         'matplotlib', 'numpy', 'pandas', 'scipy',
         'IPython', 'jupyter', 'notebook', 'docutils',
-        'test', 'unittest', 'distutils',
+        'test', 'unittest', 'distutils', 'pystray', 'PIL',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
@@ -88,13 +66,13 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='PalawanCreator',
+    name='backend-server',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,  # no terminal window for end users; errors go to startup.log
-    icon='frontend/public/favicon.jpg',
+    console=True,   # Electron reads stdout for READY signal
+    icon='installer-assets/icon.ico',
 )

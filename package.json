@@ -1,0 +1,31 @@
+{
+  "name": "palawan-creator",
+  "version": "1.0.0",
+  "description": "Palawan Creator — AI content automation for Instagram Reels",
+  "main": "electron/main.js",
+  "author": "Palawan Creator",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "concurrently -n BACKEND,FRONTEND,ELECTRON -c green,cyan,magenta \"npm run backend\" \"npm run frontend:dev\" \"npm run electron:dev\"",
+    "electron:dev": "cross-env ELECTRON_RUN_AS_NODE= node scripts/launch-electron-dev.js",
+    "frontend:dev": "cd frontend && npm run dev",
+    "backend": "python -m uvicorn backend.main:app --reload --port 8765 --host 127.0.0.1",
+    "build:icon": "python scripts\\make-icon.py",
+    "build:backend": "python -m PyInstaller backend_server.spec --noconfirm && copy /Y dist\\backend-server.exe resources\\",
+    "build:frontend": "cd frontend && npm install && npm run build",
+    "dist:win": "electron-builder --win --x64",
+    "publish:win": "electron-builder --win --x64 --publish always",
+    "build:all": "scripts\\build-all.bat"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "cross-env": "^10.1.0",
+    "electron": "^30.5.1",
+    "electron-builder": "^24.13.3"
+  }
+}

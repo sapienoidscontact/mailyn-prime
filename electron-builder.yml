@@ -1,0 +1,56 @@
+appId: com.palawancreator.app
+productName: Palawan Creator
+copyright: "Copyright © 2026 Palawan Creator"
+
+directories:
+  buildResources: installer-assets
+  output: dist-installer
+
+files:
+  - electron/**/*
+  - "!**/*.map"
+
+extraResources:
+  - from: resources/backend-server.exe
+    to: backend-server.exe
+
+asar: true
+
+win:
+  icon: installer-assets/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  artifactName: "PalawanCreator-Setup-${version}.${ext}"
+  publisherName: "Palawan Creator"
+  verifyUpdateCodeSignature: false
+  sign: null
+  signingHashAlgorithms: []
+
+nsis:
+  oneClick: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: "Palawan Creator"
+  installerIcon: installer-assets/icon.ico
+  uninstallerIcon: installer-assets/icon.ico
+  license: installer-assets/license.txt
+  deleteAppDataOnUninstall: false
+  warningsAsErrors: false
+
+# ── Auto-update via GitHub Releases ──────────────────────────────────────────
+# 1. Create a free GitHub repo (e.g. github.com/yourname/palawan-creator-releases)
+# 2. Replace GITHUB_OWNER and GITHUB_REPO below
+# 3. Create a token at github.com/settings/tokens (repo scope)
+# 4. Set GH_TOKEN=<token> in your terminal before running npm run publish:win
+publish:
+  provider: github
+  owner: GITHUB_OWNER
+  repo: GITHUB_REPO
+  releaseType: release
+  private: false

@@ -12,24 +12,11 @@ import json
 import logging
 import os
 import re
-import subprocess
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 
-_ffmpeg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ffmpeg_sb")
-import shutil as _shutil
-_PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
-_FFMPEG_BIN = _shutil.which("ffmpeg") or str(_PROJECT_ROOT / "ffmpeg.exe")
-
-
-async def _run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
-    resolved = [_FFMPEG_BIN if c == "ffmpeg" else c for c in cmd]
-    loop = asyncio.get_event_loop()
-    def _sync():
-        r = subprocess.run(resolved, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return r.returncode, r.stderr
-    return await loop.run_in_executor(_ffmpeg_pool, _sync)
+from backend.modules.video.ffmpeg_runner import run_ffmpeg as _run_ffmpeg
 
 import httpx
 
@@ -78,8 +65,11 @@ _SCRIPT_SYSTEM = """\
 You are a Filipino Instagram Reel script writer for Palawan Creator.
 
 Write a multi-scene video script for the given pillar and topic.
-Each scene is ONE short paragraph: 2–3 conversational sentences, 25–40 words.
-Write exactly 6 scenes. Total word count: 150–220 words.
+Each scene is ONE conversational paragraph: 3–5 sentences, 45–65 words minimum.
+Write exactly 9 scenes. Total word count: 400–550 words (targets ~90 seconds spoken).
+
+Scene 0 MUST open with a hook: bold claim, question, or cliffhanger.
+Scene 8 MUST close with a CTA: "Mag-follow, mag-share, o mag-comment" type ending.
 
 Stay in Taglish — Filipino grammar, English nouns mixed naturally.
 Write in the voice of the pillar character. Never name living political figures.
@@ -90,12 +80,15 @@ Return ONLY this JSON, no markdown, no explanation:
   "pillar": "PILLAR_NAME",
   "topic": "topic string",
   "scenes": [
-    {"idx": 0, "text": "scene 0 text"},
+    {"idx": 0, "text": "scene 0 text (hook)"},
     {"idx": 1, "text": "scene 1 text"},
     {"idx": 2, "text": "scene 2 text"},
     {"idx": 3, "text": "scene 3 text"},
     {"idx": 4, "text": "scene 4 text"},
-    {"idx": 5, "text": "scene 5 text"}
+    {"idx": 5, "text": "scene 5 text"},
+    {"idx": 6, "text": "scene 6 text"},
+    {"idx": 7, "text": "scene 7 text"},
+    {"idx": 8, "text": "scene 8 text (CTA)"}
   ]
 }
 """
@@ -110,27 +103,29 @@ def _ms_to_srt(ms: int) -> str:
 
 # ── Step 1: long-form script ──────────────────────────────────────────────────
 
+_SCENE_COUNT = 9   # target scenes for ~90 s video
+
+
 def _template_scenes(pillar: str, topic: str) -> list[str]:
-    """Split a template script into 6 scene chunks."""
-    from backend.modules.llm.templates import get_template
-    # Pull 3 different templates and combine into 6 scenes
+    """Split a template script into _SCENE_COUNT chunks."""
     import random
     from backend.modules.llm import templates as _tmpl
     pool = _tmpl._TEMPLATES.get(pillar, _tmpl._FALLBACK)
     base = random.choice(pool).replace("{topic}", topic or "mga balita sa Palawan")
-    # Split into sentences and expand to 6 scenes
-    import re
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', base) if len(s.strip()) > 8]
-    # Pad or trim to exactly 6
-    while len(sentences) < 6:
+    while len(sentences) < _SCENE_COUNT:
         extra = random.choice(pool).replace("{topic}", topic or "Palawan")
         sentences.extend(s.strip() for s in re.split(r'(?<=[.!?])\s+', extra) if len(s.strip()) > 8)
-    return sentences[:6]
+    return sentences[:_SCENE_COUNT]
 
 
 async def generate_video_script(pillar: str, topic: str) -> list[str]:
-    """Call LLM → return list of 6 scene texts. Falls back to offline templates."""
-    user_prompt = f"PILLAR: {pillar}\nTOPIC: {topic or 'trending Palawan news'}\n\nWrite the 6-scene script now. JSON only."
+    """Call LLM → return list of _SCENE_COUNT scene texts. Falls back to offline templates."""
+    from backend.utils import strip_fences as _strip_fences
+    user_prompt = (
+        f"PILLAR: {pillar}\nTOPIC: {topic or 'trending Palawan news'}\n\n"
+        f"Write the {_SCENE_COUNT}-scene script now. JSON only."
+    )
     try:
         raw, used_template = await llm_router.generate_with_fallback(
             _SCRIPT_SYSTEM, user_prompt, pillar=pillar, topic=topic
@@ -139,11 +134,7 @@ async def generate_video_script(pillar: str, topic: str) -> list[str]:
             logger.warning("scene_builder using offline templates pillar=%s", pillar)
             return _template_scenes(pillar, topic)
 
-        raw = raw.strip()
-        if raw.startswith("```"):
-            raw = "\n".join(raw.split("\n")[1:])
-            if raw.endswith("```"):
-                raw = raw[:-3].strip()
+        raw    = _strip_fences(raw.strip())
         data   = json.loads(raw)
         scenes = data.get("scenes", [])
         texts  = [s["text"] for s in sorted(scenes, key=lambda x: x.get("idx", 0))]
@@ -155,26 +146,91 @@ async def generate_video_script(pillar: str, topic: str) -> list[str]:
     return _template_scenes(pillar, topic)
 
 
+# ── Scene background color palette (FFmpeg fallback) ─────────────────────────
+_SCENE_COLORS = [
+    "0x1a1a2e", "0x16213e", "0x0f3460", "0x533483",
+    "0x2d4059", "0x1b262c", "0x2c003e", "0x132226", "0x0d0d2b",
+]
+
+# ── Pillar → Pexels search keywords ──────────────────────────────────────────
+_PEXELS_QUERIES = {
+    "BALITA_NGAYON":     "Philippines community news",
+    "JOB_ALERT":         "Filipino job interview office",
+    "OFW_PAMILYA":       "Filipino family reunion airport",
+    "LUTONG_PALAWAN":    "traditional Filipino food colorful",
+    "HIWAGA_KALIKASAN":  "Palawan cave underground river",
+    "KALIKASAN_PALAWAN": "Palawan beach tropical paradise",
+    "GOV_SCHEMES":       "Philippines barangay community",
+}
+
 # ── Step 2: per-scene image (parallel-safe) ──────────────────────────────────
 
 async def _fetch_scene_image(pillar: str, scene_idx: int, seed: str) -> Path:
-    """Generate one background image via Pollinations (free, no key)."""
+    """
+    Fetch one background image. Tries in order:
+      1. Pexels Photos (uses stored Pexels API key — same key as video clips)
+      2. Pollinations.ai (free AI image, no key)
+      3. FFmpeg solid-colour frame (guaranteed offline fallback)
+    """
     _TMP.mkdir(parents=True, exist_ok=True)
-    base   = _BASE_PROMPTS.get(pillar, "beautiful Palawan Philippines tropical nature")
-    suffix = _SUFFIXES[scene_idx % len(_SUFFIXES)]
-    prompt = base + suffix
-    slug   = hashlib.md5(f"{seed}{scene_idx}".encode()).hexdigest()[:10]
-    out    = _TMP / f"img_{slug}.jpg"
+    slug = hashlib.md5(f"{seed}{scene_idx}".encode()).hexdigest()[:10]
+    out  = _TMP / f"img_{slug}.jpg"
     if out.exists() and out.stat().st_size > 5_000:
         return out
-    safe = prompt.replace(" ", "%20").replace(",", "%2C").replace("'", "%27")
-    url  = f"https://image.pollinations.ai/prompt/{safe}?width=1280&height=2276&nologo=true&model=flux&seed={scene_idx}"
-    async with httpx.AsyncClient(timeout=90) as c:
-        r = await c.get(url, follow_redirects=True)
-        r.raise_for_status()
-        out.write_bytes(r.content)
-    logger.info("scene img %s %d bytes", out.name, out.stat().st_size)
-    return out
+
+    # ── 1. Pexels Photos ──────────────────────────────────────────────────────
+    try:
+        from backend.modules.api_keys.vault import get_key
+        import random
+        pexels_key = await get_key("pexels")
+        if pexels_key:
+            query = _PEXELS_QUERIES.get(pillar, "Palawan Philippines tropical")
+            async with httpx.AsyncClient(timeout=20) as c:
+                r = await c.get(
+                    "https://api.pexels.com/v1/search",
+                    params={"query": query, "per_page": 5, "orientation": "portrait", "size": "large"},
+                    headers={"Authorization": pexels_key},
+                )
+                if r.status_code == 200:
+                    photos = r.json().get("photos", [])
+                    if photos:
+                        img_url = random.choice(photos)["src"]["large2x"]
+                        r2 = await c.get(img_url, follow_redirects=True, timeout=30)
+                        if r2.status_code == 200 and len(r2.content) > 5_000:
+                            out.write_bytes(r2.content)
+                            logger.info("scene img via Pexels %s %d bytes", out.name, len(r2.content))
+                            return out
+    except Exception as exc:
+        logger.debug("Pexels photo attempt failed for scene %d: %s", scene_idx, exc)
+
+    # ── 2. Pollinations.ai ────────────────────────────────────────────────────
+    try:
+        base   = _BASE_PROMPTS.get(pillar, "beautiful Palawan Philippines tropical nature")
+        suffix = _SUFFIXES[scene_idx % len(_SUFFIXES)]
+        safe   = quote(base + suffix, safe="")
+        url    = f"https://image.pollinations.ai/prompt/{safe}?width=1280&height=2276&nologo=true&model=turbo&seed={scene_idx}"
+        async with httpx.AsyncClient(timeout=90) as c:
+            r = await c.get(url, follow_redirects=True)
+            if r.status_code == 200 and len(r.content) > 5_000:
+                out.write_bytes(r.content)
+                logger.info("scene img via Pollinations %s %d bytes", out.name, len(r.content))
+                return out
+            logger.warning("Pollinations returned %d for scene %d", r.status_code, scene_idx)
+    except Exception as exc:
+        logger.debug("Pollinations attempt failed for scene %d: %s", scene_idx, exc)
+
+    # ── 3. FFmpeg solid-colour fallback ───────────────────────────────────────
+    color = _SCENE_COLORS[scene_idx % len(_SCENE_COLORS)]
+    rc, err = await _run_ffmpeg([
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", f"color=c={color}:s=1280x2276:r=1",
+        "-frames:v", "1", str(out),
+    ])
+    if rc == 0:
+        logger.info("scene img via colour fallback (%s) %s", color, out.name)
+        return out
+
+    raise RuntimeError(f"All image sources failed for scene {scene_idx}: {err.decode(errors='replace')[-200:]}")
 
 
 # ── Step 3: generate all scene assets in parallel ────────────────────────────

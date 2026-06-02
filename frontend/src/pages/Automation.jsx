@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useAccount } from '../contexts/AccountContext'
 
 const PILLARS = [
   'BALITA_NGAYON','JOB_ALERT','OFW_PAMILYA',
@@ -160,9 +161,14 @@ function TodayCard({ history }) {
 
 // ── Manual trigger card ───────────────────────────────────────────────────────
 
-function RunNowCard({ onRun, loading }) {
+function RunNowCard({ onRun, loading, accountPillars = [] }) {
   const [pillar, setPillar] = useState('')
   const [topic, setTopic]   = useState('')
+
+  // Merge account custom pillars with built-in PILLARS (account pillars first)
+  const allPillars = accountPillars.length > 0
+    ? [...accountPillars, ...PILLARS.filter(p => !accountPillars.includes(p))]
+    : PILLARS
 
   return (
     <div className="bg-gray-800 rounded-xl p-5 space-y-4">
@@ -176,7 +182,14 @@ function RunNowCard({ onRun, loading }) {
             className="w-full bg-gray-700 text-white text-xs rounded-lg px-2.5 py-2
                        outline-none focus:ring-1 focus:ring-emerald-500 border border-gray-600">
             <option value="">Auto-select</option>
-            {PILLARS.map(p => <option key={p} value={p}>{p.replace(/_/g, ' ')}</option>)}
+            {accountPillars.length > 0 && (
+              <optgroup label="Account Pillars">
+                {accountPillars.map(p => <option key={`acc-${p}`} value={p}>{p}</option>)}
+              </optgroup>
+            )}
+            <optgroup label="Built-in Pillars">
+              {PILLARS.map(p => <option key={p} value={p}>{p.replace(/_/g, ' ')}</option>)}
+            </optgroup>
           </select>
         </div>
         <div>
@@ -335,6 +348,7 @@ function MissedAlert({ missed }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function Automation() {
+  const { active } = useAccount()
   const [status,      setStatus]      = useState(null)
   const [history,     setHistory]     = useState(null)
   const [missed,      setMissed]      = useState(null)
@@ -407,7 +421,7 @@ export default function Automation() {
       const res  = await fetch('/api/automation/run-now', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pillar, topic }),
+        body: JSON.stringify({ pillar, topic, account_id: active?.id }),
       })
       const data = await safeJson(res)
       if (!res.ok) throw new Error(data.detail ?? 'Run failed')
@@ -426,8 +440,17 @@ export default function Automation() {
       <div>
         <h1 className="text-2xl font-bold text-white">Automation</h1>
         <p className="text-sm text-gray-400 mt-1">
-          APScheduler pipeline — pillar selection, 3-pass content generation, auto-recovery.
+          APScheduler pipeline — 3-pass content generation, auto-recovery.
+          {active && <span className="ml-1 text-emerald-400">· {active.name}</span>}
         </p>
+        {active?.pillars?.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            <span className="text-[10px] text-gray-600">Account pillars:</span>
+            {active.pillars.map(p => (
+              <span key={p} className="px-1.5 py-0.5 text-[10px] bg-gray-700/60 rounded text-gray-400">{p}</span>
+            ))}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -449,7 +472,7 @@ export default function Automation() {
         <TodayCard history={history} />
       </div>
 
-      <RunNowCard onRun={handleRunNow} loading={runLoading} />
+      <RunNowCard onRun={handleRunNow} loading={runLoading} accountPillars={active?.pillars || []} />
 
       {lastResult && <LastResultCard result={lastResult} />}
 

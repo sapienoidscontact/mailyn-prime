@@ -1,6 +1,7 @@
 import json
 import logging
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +75,6 @@ def _build_user_prompt(raw_listing: str, source: str) -> str:
     )
 
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 def _validate(data: dict) -> bool:

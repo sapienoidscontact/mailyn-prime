@@ -1,16 +1,71 @@
 import { useState, useRef, useEffect } from 'react'
+import { useAccount } from '../contexts/AccountContext'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-const PILLARS = [
-  { id: 'BALITA_NGAYON',     label: 'Balita Ngayon',     icon: '📰', desc: 'Manong Ronnie · Local news' },
-  { id: 'JOB_ALERT',         label: 'Job Alert',          icon: '💼', desc: 'Ate Cita · Jobs & TESDA' },
-  { id: 'OFW_PAMILYA',       label: 'OFW Pamilya',        icon: '✈️', desc: 'Kuya Jun · OFW stories' },
-  { id: 'LUTONG_PALAWAN',    label: 'Lutong Palawan',     icon: '🍽️', desc: 'Nanay Mely · Food' },
-  { id: 'HIWAGA_KALIKASAN',  label: 'Hiwaga ng Kalikasan',icon: '🌋', desc: 'Guro Dante · Earth science' },
-  { id: 'KALIKASAN_PALAWAN', label: 'Kalikasan Palawan',  icon: '🌊', desc: 'Ate Issa · Nature & conservation' },
-  { id: 'GOV_SCHEMES',       label: 'Gov Schemes',         icon: '🏛️', desc: 'Manang Nena · Benefits & programs' },
+const LANGUAGES = [
+  { value: 'tl', label: 'Taglish (Filipino)' },
+  { value: 'en', label: 'English' },
+  { value: 'es', label: 'Spanish' },
+  { value: 'id', label: 'Indonesian' },
 ]
+
+const TTS_VOICES = {
+  tl: [
+    { value: 'fil-PH-BlessicaNeural', label: 'Blessica (Filipino, female)' },
+    { value: 'fil-PH-AngeloNeural',   label: 'Angelo (Filipino, male)' },
+  ],
+  en: [
+    { value: 'en-US-JennyNeural',   label: 'Jenny (US English, female)' },
+    { value: 'en-US-GuyNeural',     label: 'Guy (US English, male)' },
+    { value: 'en-PH-RosaNeural',    label: 'Rosa (Philippine English, female)' },
+    { value: 'en-GB-SoniaNeural',   label: 'Sonia (British English, female)' },
+    { value: 'en-AU-NatashaNeural', label: 'Natasha (Australian English, female)' },
+  ],
+  es: [
+    { value: 'es-MX-DaliaNeural',  label: 'Dalia (Mexican Spanish, female)' },
+    { value: 'es-ES-ElviraNeural', label: 'Elvira (Spain Spanish, female)' },
+  ],
+  id: [
+    { value: 'id-ID-GadisNeural', label: 'Gadis (Indonesian, female)' },
+    { value: 'id-ID-ArdiNeural',  label: 'Ardi (Indonesian, male)' },
+  ],
+}
+
+const DEFAULT_VOICE = {
+  tl: 'fil-PH-BlessicaNeural',
+  en: 'en-US-JennyNeural',
+  es: 'es-MX-DaliaNeural',
+  id: 'id-ID-GadisNeural',
+}
+
+// Icons for account content pillars
+const CUSTOM_ICONS = ['◆','▲','●','■','★','◉','◈','▶','◎','⬡']
+
+function pillarMeta(p, idx = 0) {
+  return { id: p, label: p, icon: CUSTOM_ICONS[idx % CUSTOM_ICONS.length] }
+}
+
+// Mirror of backend _calc_scenes for UI estimates
+function calcScenes(targetSecs) {
+  const s = Math.max(15, targetSecs)
+  const sceneDur = Math.max(10, Math.min(90, 10 + Math.floor(s / 120) * 5))
+  return Math.max(3, Math.min(60, Math.round(s / sceneDur)))
+}
+
+function fmtDuration(totalSecs) {
+  const h = Math.floor(totalSecs / 3600)
+  const m = Math.floor((totalSecs % 3600) / 60)
+  const s = totalSecs % 60
+  if (h > 0) return `${h}h ${m}m`
+  if (m > 0) return s > 0 ? `${m}m ${s}s` : `${m}m`
+  return `${s}s`
+}
+
+// Estimate generation time: ~30s per scene
+function estGenMinutes(sceneCount) {
+  return Math.ceil(sceneCount * 0.5)
+}
 
 // ── Small components ───────────────────────────────────────────────────────────
 
@@ -45,24 +100,6 @@ function StepBar({ step }) {
   )
 }
 
-function PillarCard({ pillar, selected, onClick }) {
-  return (
-    <button onClick={onClick}
-      className={`w-full text-left rounded-xl p-3 border transition-all
-        ${selected
-          ? 'bg-emerald-900/40 border-emerald-500 ring-1 ring-emerald-500/50'
-          : 'bg-gray-700/50 border-gray-700 hover:border-gray-500'}`}>
-      <div className="flex items-center gap-2">
-        <span className="text-lg">{pillar.icon}</span>
-        <div>
-          <p className={`text-sm font-semibold ${selected ? 'text-emerald-300' : 'text-white'}`}>{pillar.label}</p>
-          <p className="text-xs text-gray-500">{pillar.desc}</p>
-        </div>
-      </div>
-    </button>
-  )
-}
-
 function TopicCard({ topic, selected, onClick }) {
   return (
     <button onClick={onClick}
@@ -82,6 +119,52 @@ function Spinner({ size = 4 }) {
       <path className="opacity-75" fill="currentColor"
         d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
     </svg>
+  )
+}
+
+function DurationPicker({ hours, minutes, seconds, onChange }) {
+  const totalSecs = hours * 3600 + minutes * 60 + seconds || 60
+  const scenes = calcScenes(totalSecs)
+  const genMins = estGenMinutes(scenes)
+  const isLong = totalSecs > 300   // > 5 minutes
+
+  function set(field, raw) {
+    const v = Math.max(0, parseInt(raw, 10) || 0)
+    const next = { hours, minutes, seconds, [field]: v }
+    // Clamp minutes/seconds to 59
+    if (field === 'minutes' || field === 'seconds') next[field] = Math.min(59, v)
+    if (field === 'hours') next[field] = Math.min(23, v)
+    onChange(next)
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        {[['hours', hours, 'h', 23], ['minutes', minutes, 'm', 59], ['seconds', seconds, 's', 59]].map(
+          ([field, val, label, max]) => (
+            <div key={field} className="flex items-center gap-1">
+              <input
+                type="number" min={0} max={max} value={val}
+                onChange={e => set(field, e.target.value)}
+                className="w-14 bg-gray-700 border border-gray-600 text-white text-center
+                           text-sm rounded-lg py-1.5 outline-none focus:ring-2
+                           focus:ring-emerald-500 [appearance:textfield]
+                           [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <span className="text-xs text-gray-500 font-medium">{label}</span>
+            </div>
+          )
+        )}
+        <span className="text-xs text-gray-600 ml-1">
+          = {fmtDuration(totalSecs)} · ~{scenes} scenes · ~{genMins}m to generate
+        </span>
+      </div>
+      {isLong && (
+        <p className="text-xs text-amber-500/80">
+          Long videos take significant time to generate — ensure your backend stays running.
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -153,14 +236,46 @@ function ClipSearch() {
 // ── Main wizard ────────────────────────────────────────────────────────────────
 
 export default function VideoStudio() {
+  const { active } = useAccount()
+
   const [step, setStep] = useState('topic')
 
-  // Step 1: topic
-  const [pillar,       setPillar]       = useState('BALITA_NGAYON')
+  // Quick-pick chips come only from the account's configured pillars
+  const accountPillars = (active?.pillars || []).map((p, i) => pillarMeta(p, i))
+
+  // Step 1: topic + language/voice + duration — initialized from active account
+  const [pillar,       setPillar]       = useState(() => accountPillars[0]?.label || '')
+  const [language,     setLanguage]     = useState(() => active?.language || 'en')
+  const [ttsVoice,     setTtsVoice]     = useState(() => active?.tts_voice || 'en-US-JennyNeural')
+  const [durationH,    setDurationH]    = useState(0)
+  const [durationM,    setDurationM]    = useState(1)
+  const [durationS,    setDurationS]    = useState(0)
   const [customTopic,  setCustomTopic]  = useState('')
   const [topics,       setTopics]       = useState(null)
   const [topicsLoading,setTopicsLoading]= useState(false)
   const [selectedTopic,setSelectedTopic]= useState(null)
+
+  // Sync language, voice, and pillar when active account changes (only when not mid-generation)
+  useEffect(() => {
+    if (active && step === 'topic') {
+      setLanguage(active.language || 'en')
+      setTtsVoice(active.tts_voice || 'en-US-JennyNeural')
+      // Reset to first pillar label of the new account
+      const firstPillar = active.pillars?.[0]
+      if (firstPillar) setPillar(pillarMeta(firstPillar, 0).label || firstPillar)
+    }
+  }, [active?.id])
+
+  const totalSecs = Math.max(15, durationH * 3600 + durationM * 60 + durationS)
+
+  function changeLang(lang) {
+    setLanguage(lang)
+    setTtsVoice(DEFAULT_VOICE[lang] || (TTS_VOICES[lang]?.[0]?.value ?? ''))
+  }
+
+  function changeDuration({ hours, minutes, seconds }) {
+    setDurationH(hours); setDurationM(minutes); setDurationS(seconds)
+  }
 
   // Step 2: script
   const [scriptLoading, setScriptLoading] = useState(false)
@@ -185,6 +300,21 @@ export default function VideoStudio() {
   // Advanced toggle
   const [showAdvanced, setShowAdvanced] = useState(false)
 
+  // Clip cache
+  const [cacheClearing, setCacheClearing] = useState(false)
+  const [cacheMsg,      setCacheMsg]      = useState('')
+
+  const clearClipCache = async () => {
+    setCacheClearing(true); setCacheMsg('')
+    try {
+      const res  = await fetch('/api/video/studio/clip-cache', { method: 'DELETE' })
+      const data = await res.json()
+      setCacheMsg(res.ok ? `Cleared ${data.cleared} cached clip(s)` : (data.detail || 'Failed'))
+      setTimeout(() => setCacheMsg(''), 4000)
+    } catch (e) { setCacheMsg('Error: ' + e.message) }
+    setCacheClearing(false)
+  }
+
   // ── Step 1: suggest topics ────────────────────────────────────────────────
 
   const loadTopics = async () => {
@@ -192,7 +322,7 @@ export default function VideoStudio() {
     try {
       const res  = await fetch('/api/video/studio/topics', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pillar, count: 5 }),
+        body: JSON.stringify({ pillar, count: 5, account_id: active?.id }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed')
@@ -206,14 +336,14 @@ export default function VideoStudio() {
   }
 
   const goToScript = async () => {
-    const topic = selectedTopic || customTopic.trim() || 'Trending news sa Palawan'
+    const topic = selectedTopic || customTopic.trim() || `Trending topics in ${pillar || 'this category'}`
     setSelectedTopic(topic)
     setScriptLoading(true)
     setStep('script')
     try {
       const res  = await fetch('/api/video/studio/script', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pillar, topic }),
+        body: JSON.stringify({ pillar, topic, language, tts_voice: ttsVoice, account_id: active?.id, target_duration_secs: totalSecs }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Script generation failed')
@@ -239,7 +369,7 @@ export default function VideoStudio() {
     try {
       const res  = await fetch('/api/video/studio/start', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pillar, topic: selectedTopic, scenes, caption, hashtags }),
+        body: JSON.stringify({ pillar, topic: selectedTopic, scenes, caption, hashtags, language, tts_voice: ttsVoice, account_id: active?.id, target_duration_secs: totalSecs }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed to start')
@@ -305,6 +435,10 @@ export default function VideoStudio() {
 
   const resetAll = () => {
     setStep('topic'); setTopics(null); setSelectedTopic(null); setCustomTopic('')
+    setLanguage(active?.language || 'en'); setTtsVoice(active?.tts_voice || 'en-US-JennyNeural')
+    setDurationH(0); setDurationM(1); setDurationS(0)
+    const fp = active?.pillars?.[0]
+    if (fp) setPillar(pillarMeta(fp, 0).label || fp)
     setScenes([]); setCaption(''); setHashtags([]); setCharUsed('')
     setProgressLines([]); setPct(0); setGenError('')
     setFilename(''); setFinalCaption(''); setFinalTags([]); setPostResult(null)
@@ -332,7 +466,8 @@ export default function VideoStudio() {
         <div>
           <h1 className="text-2xl font-bold text-white">Video Studio</h1>
           <p className="text-sm text-gray-400 mt-0.5">
-            AI-powered Reels — topic → script → video → post
+            AI-powered short-form video — topic → script → generate → post
+            {active && <span className="ml-2 text-emerald-400 font-medium">· {active.name}</span>}
           </p>
         </div>
         {step !== 'topic' && (
@@ -351,15 +486,68 @@ export default function VideoStudio() {
       {step === 'topic' && (
         <div className="space-y-5">
 
-          {/* Pillar grid */}
+          {/* Content category — freeform, with account pillar chips as quick-picks */}
           <div className="bg-gray-800 rounded-xl p-5 space-y-3">
-            <p className="text-sm font-medium text-gray-300">Choose a Pillar</p>
-            <div className="grid grid-cols-2 gap-2">
-              {PILLARS.map(p => (
-                <PillarCard key={p.id} pillar={p}
-                  selected={pillar === p.id}
-                  onClick={() => { setPillar(p.id); setTopics(null); setSelectedTopic(null) }} />
-              ))}
+            <div>
+              <p className="text-sm font-medium text-gray-300">Content Category</p>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Type any niche or topic category — not limited to presets.
+              </p>
+            </div>
+            <input
+              value={pillar}
+              onChange={e => { setPillar(e.target.value); setTopics(null); setSelectedTopic(null) }}
+              placeholder="e.g. Travel vlogs, Tech tips, Local news, Cooking, Fitness…"
+              className="w-full bg-gray-700 text-white text-sm rounded-lg px-3 py-2.5
+                         outline-none focus:ring-2 focus:ring-emerald-500 placeholder-gray-600"
+            />
+            {accountPillars.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <span className="text-xs text-gray-600 self-center mr-0.5">Quick pick:</span>
+                {accountPillars.map(p => (
+                  <button key={p.id}
+                    onClick={() => { setPillar(p.label || p.id); setTopics(null); setSelectedTopic(null) }}
+                    className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border transition-all
+                      ${pillar === (p.label || p.id) || pillar === p.id
+                        ? 'bg-emerald-900/40 border-emerald-500 text-emerald-300'
+                        : 'bg-gray-700/60 border-gray-700 text-gray-400 hover:border-gray-500 hover:text-white'}`}>
+                    {p.icon} {p.label || p.id}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Language + Voice */}
+          <div className="bg-gray-800 rounded-xl p-5 space-y-4">
+            <p className="text-sm font-medium text-gray-300">Language & Voice</p>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-xs text-gray-500 mb-1.5 block">Script Language</span>
+                <select value={language} onChange={e => changeLang(e.target.value)}
+                  className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg
+                             px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  {LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs text-gray-500 mb-1.5 block">TTS Voice</span>
+                <select value={ttsVoice} onChange={e => setTtsVoice(e.target.value)}
+                  className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg
+                             px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  {(TTS_VOICES[language] || TTS_VOICES.en).map(v =>
+                    <option key={v.value} value={v.value}>{v.label}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {/* Duration */}
+            <div>
+              <p className="text-xs text-gray-500 mb-2">Target Video Duration</p>
+              <DurationPicker
+                hours={durationH} minutes={durationM} seconds={durationS}
+                onChange={changeDuration}
+              />
             </div>
           </div>
 
@@ -373,11 +561,11 @@ export default function VideoStudio() {
             </div>
 
             <input value={customTopic} onChange={e => setCustomTopic(e.target.value)}
-              placeholder="e.g. Paano mag-apply ng OWWA benefits para sa OFW"
+              placeholder="e.g. How to start investing in 2025, Top travel destinations, Best budget recipes…"
               className="w-full bg-gray-700 text-white text-sm rounded-lg px-3 py-2.5
                          outline-none focus:ring-2 focus:ring-emerald-500 placeholder-gray-600" />
 
-            <button onClick={loadTopics} disabled={topicsLoading}
+            <button onClick={loadTopics} disabled={topicsLoading || !pillar.trim()}
               className="text-sm bg-gray-700 hover:bg-gray-600 disabled:opacity-50
                          text-gray-300 px-4 py-2 rounded-lg transition-colors flex items-center gap-2">
               {topicsLoading ? <><Spinner size={4} />Generating ideas…</> : '✦ Generate Topic Ideas'}
@@ -395,14 +583,31 @@ export default function VideoStudio() {
             )}
           </div>
 
-          <button
-            onClick={goToScript}
-            disabled={!selectedTopic && !customTopic.trim()}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-700
-                       disabled:cursor-not-allowed text-white font-semibold py-3
-                       rounded-xl transition-colors text-sm">
-            Generate Script →
-          </button>
+          {/* Clip cache control */}
+          <div className="flex items-center gap-3">
+            <button
+              onClick={goToScript}
+              disabled={!pillar.trim() || (!selectedTopic && !customTopic.trim())}
+              className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-700
+                         disabled:cursor-not-allowed text-white font-semibold py-3
+                         rounded-xl transition-colors text-sm">
+              {!pillar.trim() ? 'Enter a content category first' : 'Generate Script →'}
+            </button>
+            <button
+              onClick={clearClipCache}
+              disabled={cacheClearing}
+              title="Clear cached Pexels clips so next video fetches fresh ones"
+              className="flex-shrink-0 bg-gray-700 hover:bg-gray-600 disabled:opacity-50
+                         text-gray-300 hover:text-white text-xs px-3 py-3 rounded-xl
+                         border border-gray-600 hover:border-gray-500 transition-colors whitespace-nowrap">
+              {cacheClearing ? '…' : '🗑 Fresh Clips'}
+            </button>
+          </div>
+          {cacheMsg && (
+            <p className={`text-xs text-center ${cacheMsg.startsWith('Error') ? 'text-red-400' : 'text-emerald-400'}`}>
+              {cacheMsg}
+            </p>
+          )}
         </div>
       )}
 
@@ -413,18 +618,20 @@ export default function VideoStudio() {
           {scriptLoading ? (
             <div className="bg-gray-800 rounded-xl p-10 flex flex-col items-center gap-3">
               <Spinner size={8} />
-              <p className="text-sm text-gray-400">Writing your Taglish script…</p>
+              <p className="text-sm text-gray-400">Generating your script…</p>
             </div>
           ) : (
             <>
               {/* Script info */}
               <div className="bg-gray-800 rounded-xl p-4 flex items-center gap-3">
                 <div className="w-8 h-8 bg-emerald-900/50 rounded-full flex items-center justify-center text-sm">
-                  {PILLARS.find(p => p.id === pillar)?.icon}
+                  {accountPillars.find(p => p.id === pillar || p.label === pillar)?.icon || '🎬'}
                 </div>
                 <div>
                   <p className="text-sm text-white font-medium">{selectedTopic}</p>
-                  <p className="text-xs text-gray-500">{charUsed} · {pillar.replace(/_/g, ' ')}</p>
+                  <p className="text-xs text-gray-500">
+                    {charUsed ? `${charUsed} · ` : ''}{pillar}
+                  </p>
                 </div>
                 <button onClick={() => setStep('topic')}
                   className="ml-auto text-xs text-gray-600 hover:text-gray-400">
@@ -432,9 +639,12 @@ export default function VideoStudio() {
                 </button>
               </div>
 
-              {/* 6 scenes */}
+              {/* Scenes */}
               <div className="bg-gray-800 rounded-xl p-5 space-y-3">
-                <p className="text-sm font-medium text-gray-300">6 Scenes — edit if needed</p>
+                <p className="text-sm font-medium text-gray-300">
+                  {scenes.length} Scene{scenes.length !== 1 ? 's' : ''} — edit if needed
+                  <span className="ml-2 text-xs text-gray-600 font-normal">({fmtDuration(totalSecs)} target)</span>
+                </p>
                 <div className="space-y-2">
                   {scenes.map((sc, i) => (
                     <div key={sc.idx} className="flex gap-2 items-start">
@@ -535,7 +745,7 @@ export default function VideoStudio() {
             )}
 
             <p className="text-[10px] text-gray-600 text-center">
-              Takes 2–5 minutes · AI images + TTS + FFmpeg encoding per scene
+              ~{estGenMinutes(calcScenes(totalSecs))} min estimated · AI images + TTS + FFmpeg per scene
             </p>
           </div>
         </div>
@@ -633,6 +843,30 @@ export default function VideoStudio() {
 
         {showAdvanced && (
           <div className="mt-4 space-y-4">
+            {/* Clip cache manager */}
+            <div className="bg-gray-800 rounded-xl p-4 space-y-3">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Clip Cache</p>
+              <p className="text-xs text-gray-500">
+                The app caches Pexels clips to speed up generation. Clear the cache to force
+                fresh downloads — useful when clips feel repetitive or unrelated to your topic.
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={clearClipCache}
+                  disabled={cacheClearing}
+                  className="bg-red-900/40 hover:bg-red-900/70 border border-red-700/40
+                             hover:border-red-600 disabled:opacity-50 text-red-300
+                             hover:text-red-200 text-xs px-4 py-2 rounded-lg transition-colors">
+                  {cacheClearing ? 'Clearing…' : 'Clear All Cached Clips'}
+                </button>
+                {cacheMsg && (
+                  <span className={`text-xs ${cacheMsg.startsWith('Error') ? 'text-red-400' : 'text-emerald-400'}`}>
+                    {cacheMsg}
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="bg-gray-800 rounded-xl p-4 space-y-3">
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Pexels Clip Search</p>
               <ClipSearch />

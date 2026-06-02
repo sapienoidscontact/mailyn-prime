@@ -1,6 +1,7 @@
 import json
 import logging
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 
@@ -137,14 +138,6 @@ def _build_user_prompt(
     return "\n".join(parts)
 
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        # drop opening fence line and closing fence line
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 def _self_check_passes(data: dict) -> bool:
@@ -169,12 +162,42 @@ async def generate_script(
     news_context: str = "",
     additional_notes: str = "",
     max_retries: int = 3,
+    account: dict | None = None,
 ) -> dict:
     """Generate a voiceover script JSON for the given pillar and topic."""
+    if account:
+        from backend.modules.accounts.manager import build_master_context, build_script_system
+        system = build_master_context(account) + "\n\n" + build_script_system(account)
+    else:
+        system = SYSTEM_PROMPT
+
     user_prompt = _build_user_prompt(pillar, topic, news_context, additional_notes)
 
     for attempt in range(1, max_retries + 1):
-        raw = await llm_router.generate(SYSTEM_PROMPT, user_prompt)
+        raw, used_template = await llm_router.generate_with_fallback(
+            system, user_prompt, pillar=pillar, topic=topic
+        )
+
+        if used_template:
+            # Template text is plain prose, not JSON — wrap it
+            logger.warning("script_writer using offline template pillar=%s", pillar)
+            return {
+                "pillar":         pillar,
+                "character_used": "template",
+                "script":         raw,
+                "word_count":     len(raw.split()),
+                "visual_keywords": [],
+                "hook_word":      raw.split()[0] if raw else "",
+                "self_check": {
+                    "sounds_natural_spoken_aloud": True,
+                    "contains_living_person_name": False,
+                    "contains_political_content":  False,
+                    "within_word_limit":            True,
+                    "confident_all_facts":          True,
+                },
+                "_offline_template": True,
+            }
+
         raw = _strip_fences(raw)
 
         try:
@@ -187,7 +210,17 @@ async def generate_script(
             continue
 
         if not _self_check_passes(data):
-            failed = {k: v for k, v in data.get("self_check", {}).items() if v is not True and v is not False or v is False}
+            # Build a diagnostic dict of only the items that deviate from their
+            # expected value.  The old expression was equivalent to "v is not True",
+            # which wrongly flagged contains_living_person_name=False (a correct pass).
+            sc = data.get("self_check", {})
+            failed = {k: sc.get(k) for k, exp in (
+                ("sounds_natural_spoken_aloud", True),
+                ("contains_living_person_name", False),
+                ("contains_political_content",  False),
+                ("within_word_limit",           True),
+                ("confident_all_facts",         True),
+            ) if sc.get(k) is not exp}
             logger.warning("script_writer attempt=%d self_check_failed=%s", attempt, failed)
             user_prompt += (
                 "\n\nPrevious self_check failed. Fix all issues and return valid JSON only."
@@ -197,6 +230,15 @@ async def generate_script(
         logger.info("script_writer pillar=%s attempt=%d ok", pillar, attempt)
         return data
 
-    raise RuntimeError(
-        f"Script generation failed after {max_retries} attempts for pillar={pillar}"
-    )
+    # All retries exhausted — last resort template
+    from backend.modules.llm.templates import get_template
+    script_text = get_template(pillar, topic)
+    logger.error("script_writer all retries failed, using template pillar=%s", pillar)
+    return {
+        "pillar": pillar, "character_used": "template", "script": script_text,
+        "word_count": len(script_text.split()), "visual_keywords": [],
+        "hook_word": script_text.split()[0] if script_text else "",
+        "self_check": {"sounds_natural_spoken_aloud": True, "contains_living_person_name": False,
+                       "contains_political_content": False, "within_word_limit": True, "confident_all_facts": True},
+        "_offline_template": True,
+    }

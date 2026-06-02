@@ -1,13 +1,17 @@
 import asyncio
+import atexit
 import hashlib
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote_plus
 
 import feedparser
 
 logger = logging.getLogger(__name__)
 _executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rss")
+# Ensure threads are released on process exit (covers both normal exit and Ctrl-C).
+atexit.register(_executor.shutdown, wait=False)
 
 MAX_PER_FEED = 5
 
@@ -78,7 +82,8 @@ def _clean_html(text: str) -> str:
 
 
 def _article_id(url: str, title: str) -> str:
-    return hashlib.sha1((url or title).encode()).hexdigest()[:8]
+    # MD5 is fine here — this is a dedup key, not a security hash.
+    return hashlib.md5((url or title).encode()).hexdigest()[:8]
 
 
 def _fetch_feed(feed: dict) -> list[dict]:
@@ -115,8 +120,11 @@ async def fetch_for_pillar(pillar: str, max_results: int = 8) -> list[str]:
     """
     urls = _PILLAR_FEEDS.get(pillar, [])
     if not urls:
-        return []
-    loop = asyncio.get_event_loop()
+        # Custom pillar: build a Google News search from the pillar name
+        query = pillar.replace("_", " ").lower().strip()
+        encoded = quote_plus(query)
+        urls = [f"https://news.google.com/rss/search?q={encoded}&hl=en-PH&gl=PH&ceid=PH:en"]
+    loop = asyncio.get_running_loop()
     fake_feeds = [{"name": pillar, "url": u} for u in urls]
     batches = await asyncio.gather(
         *[loop.run_in_executor(_executor, _fetch_feed, f) for f in fake_feeds]
@@ -137,7 +145,7 @@ async def fetch_for_pillar(pillar: str, max_results: int = 8) -> list[str]:
 
 async def fetch_all() -> list[dict]:
     """Fetch all 6 RSS feeds concurrently and deduplicate by article ID."""
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     batches = await asyncio.gather(
         *[loop.run_in_executor(_executor, _fetch_feed, f) for f in RSS_FEEDS]
     )

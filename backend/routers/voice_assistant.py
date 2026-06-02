@@ -18,6 +18,7 @@ async def voice_websocket(websocket: WebSocket):
 
 class TTSRequest(BaseModel):
     text:               str
+    voice:              str = "en-US-JennyNeural"
     return_timestamps:  bool = False
 
 
@@ -32,7 +33,7 @@ async def tts_preview(req: TTSRequest):
     """Generate TTS audio (MP3 bytes). Returns timestamps JSON if requested."""
     from fastapi.responses import Response, JSONResponse
     if req.return_timestamps:
-        audio, timestamps = await text_to_audio_with_timestamps(req.text)
+        audio, timestamps = await text_to_audio_with_timestamps(req.text, voice=req.voice)
         if not audio:
             raise HTTPException(status_code=503, detail="TTS generation failed — edge-tts returned empty audio. Check internet connection.")
         import base64
@@ -41,7 +42,7 @@ async def tts_preview(req: TTSRequest):
             "timestamps": timestamps,
             "word_count": len(timestamps),
         })
-    audio = await text_to_audio(req.text)
+    audio = await text_to_audio(req.text, voice=req.voice)
     if not audio:
         raise HTTPException(status_code=503, detail="TTS generation failed — edge-tts returned empty audio. Check internet connection.")
     return Response(content=audio, media_type="audio/mpeg")

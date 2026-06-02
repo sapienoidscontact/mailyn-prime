@@ -10,6 +10,7 @@ PROVIDERS = [
     "openrouter",
     "instagram", "ig_user_id",
     "instagram_2", "ig_user_id_2",
+    "fb_app_id", "fb_app_secret",
     "pexels",
 ]
 

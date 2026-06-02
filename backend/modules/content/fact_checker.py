@@ -1,6 +1,7 @@
 import json
 import logging
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 
@@ -96,13 +97,6 @@ def _build_user_prompt(script: str, pillar: str) -> str:
     )
 
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 def _validate(data: dict) -> bool:
@@ -116,14 +110,14 @@ def _validate(data: dict) -> bool:
     )
 
 
-# ── Public API ────────────────────────────────────────────────────────────────
+# ── Internal ──────────────────────────────────────────────────────────────────
 
-async def fact_check(
-    script: str,
-    pillar: str,
-    max_retries: int = 3,
-) -> dict:
-    """Pass 2: run the Constitutional Safety Stack on a draft script."""
+async def _run_once(script: str, pillar: str, pass_num: int, max_retries: int) -> dict:
+    """
+    Single LLM fact-check pass with JSON-parse retry loop.
+    Returns a validated fact-check result dict.
+    Raises RuntimeError if all retries are exhausted.
+    """
     user_prompt = _build_user_prompt(script, pillar)
 
     for attempt in range(1, max_retries + 1):
@@ -133,19 +127,95 @@ async def fact_check(
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            logger.warning("fact_checker attempt=%d json_error=%s", attempt, exc)
+            logger.warning("fact_checker pass=%d attempt=%d json_error=%s", pass_num, attempt, exc)
             user_prompt += "\n\nPrevious response was not valid JSON. Return pure JSON only."
             continue
 
         if not _validate(data):
-            logger.warning("fact_checker attempt=%d invalid_structure keys=%s", attempt, list(data.keys()))
+            logger.warning(
+                "fact_checker pass=%d attempt=%d invalid_structure keys=%s",
+                pass_num, attempt, list(data.keys()),
+            )
             user_prompt += "\n\nPrevious response had missing or wrong fields. Return the exact JSON schema specified."
             continue
 
         logger.info(
-            "fact_checker pillar=%s verdict=%s gates_failed=%s attempt=%d",
-            pillar, data["verdict"], data.get("gates_failed"), attempt,
+            "fact_checker pass=%d pillar=%s verdict=%s gates_failed=%s attempt=%d",
+            pass_num, pillar, data["verdict"], data.get("gates_failed"), attempt,
         )
         return data
 
-    raise RuntimeError(f"Fact check failed after {max_retries} attempts for pillar={pillar}")
+    raise RuntimeError(
+        f"Fact check pass {pass_num} failed after {max_retries} attempts for pillar={pillar}"
+    )
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+async def fact_check(
+    script: str,
+    pillar: str,
+    max_retries: int = 3,
+) -> dict:
+    """
+    Run the Constitutional Safety Stack on a draft script.
+
+    Two-pass strategy:
+      Pass 1 — check the original script.
+      Pass 2 — if Pass 1 returns NEEDS_REVISION, re-check the corrected
+               verified_script to confirm the LLM's own fixes didn't introduce
+               new gate failures.
+
+    The returned dict includes a 'revision_passes' key (1 or 2) so callers
+    can see whether a second pass was needed.
+    """
+    # ── Pass 1 ────────────────────────────────────────────────────────────────
+    result = await _run_once(script, pillar, pass_num=1, max_retries=max_retries)
+    result.setdefault("revision_passes", 1)
+
+    if result["verdict"] == "VERIFIED":
+        return result
+
+    # ── Pass 2 — re-verify the corrected script ───────────────────────────────
+    corrected = result.get("verified_script", "").strip()
+
+    if not corrected or corrected == script.strip():
+        # LLM flagged NEEDS_REVISION but returned either nothing or the original
+        # unchanged — there is nothing to re-verify. Warn and surface it.
+        logger.warning(
+            "fact_checker: NEEDS_REVISION but verified_script is empty or unchanged "
+            "for pillar=%s — returning pass-1 result as-is",
+            pillar,
+        )
+        return result
+
+    logger.info(
+        "fact_checker: pass 1 returned NEEDS_REVISION (gates_failed=%s) — "
+        "running pass 2 on corrected script for pillar=%s",
+        result.get("gates_failed"), pillar,
+    )
+
+    try:
+        pass2 = await _run_once(corrected, pillar, pass_num=2, max_retries=max_retries)
+    except RuntimeError as exc:
+        # Pass 2 exhausted retries — return the pass-1 corrected version as best effort
+        logger.error(
+            "fact_checker: pass 2 failed (%s) — using pass-1 corrected script for pillar=%s",
+            exc, pillar,
+        )
+        result["revision_passes"] = 2
+        result["pass2_error"] = str(exc)
+        return result
+
+    pass2["revision_passes"] = 2
+
+    if pass2["verdict"] == "NEEDS_REVISION":
+        logger.warning(
+            "fact_checker: still NEEDS_REVISION after 2 passes for pillar=%s "
+            "gates_failed=%s — returning best-effort pass-2 script",
+            pillar, pass2.get("gates_failed"),
+        )
+    else:
+        logger.info("fact_checker: pass 2 VERIFIED — script is clean for pillar=%s", pillar)
+
+    return pass2

@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from backend.config import PILLARS
 from backend.database import get_connection
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 PHT = ZoneInfo("Asia/Manila")
@@ -43,7 +44,6 @@ SELECTION ALGORITHM:
 HARD BLOCKS — do not select if:
 - This pillar was already posted in the last 90 minutes
 - Total posts today has reached 3 (return blocked=true with message)
-- It is currently between 00:00-05:59 (do not post overnight — return blocked=true)
 
 OUTPUT FORMAT — return exactly this JSON, nothing else:
 {
@@ -64,21 +64,28 @@ If blocked=true: selected_pillar=null, proceed=false, block_reason explains why.
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
-def _get_posts_today() -> int:
+def _get_posts_today(account_id: int | None = None) -> int:
     today = datetime.now(PHT).strftime("%Y-%m-%d")
     conn  = get_connection()
-    row   = conn.execute(
-        "SELECT COUNT(*) AS c FROM post_log WHERE status='posted'"
-        " AND date(posted_at) = ?", (today,)
-    ).fetchone()
+    if account_id is not None:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM post_log WHERE status='posted'"
+            " AND date(posted_at) = ? AND account_id = ?", (today, account_id)
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM post_log WHERE status='posted'"
+            " AND date(posted_at) = ?", (today,)
+        ).fetchone()
     conn.close()
     return row["c"] if row else 0
 
 
-def _get_last_post_times() -> dict:
+def _get_last_post_times(pillars: list[str] | None = None) -> dict:
+    active = pillars if pillars else PILLARS
     conn = get_connection()
     result = {}
-    for pillar in PILLARS:
+    for pillar in active:
         row = conn.execute(
             "SELECT MAX(posted_at) AS t FROM post_log WHERE pillar = ? AND status='posted'",
             (pillar,),
@@ -98,6 +105,19 @@ _TIME_MAP = [
     ((18, 20), ["KALIKASAN_PALAWAN", "GOV_SCHEMES"]),
     ((20, 24), ["OFW_PAMILYA"]),
 ]
+
+
+def _age_seconds(last_post_iso: str | None, now_dt: datetime) -> float:
+    """Seconds since last post. None (never posted) → inf so it always wins tiebreaks."""
+    if not last_post_iso:
+        return float("inf")
+    try:
+        dt = datetime.fromisoformat(last_post_iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=PHT)
+        return (now_dt - dt).total_seconds()
+    except (ValueError, TypeError):
+        return float("inf")
 
 
 def _staleness_bonus(last_post_iso: str | None, now_dt: datetime) -> int:
@@ -141,8 +161,6 @@ def _python_select(current_time: str, posts_today: int, last_post_times: dict) -
         "runner_up_pillar": None, "rationale": "", "proceed": True,
     }
 
-    if hour < 6:
-        return {**base, "blocked": True, "block_reason": "Overnight quiet hours (00:00–05:59)", "proceed": False}
     if posts_today >= 3:
         return {**base, "blocked": True, "block_reason": f"Daily limit reached ({posts_today}/3)", "proceed": False}
 
@@ -152,8 +170,9 @@ def _python_select(current_time: str, posts_today: int, last_post_times: dict) -
             favorites.update(pillars)
             break
 
+    active_pillars = list(last_post_times.keys()) or PILLARS
     scored: dict[str, int] = {}
-    for pillar in PILLARS:
+    for pillar in active_pillars:
         if _recently_posted(last_post_times.get(pillar), now_dt):
             continue
         ts = 10 if pillar in favorites else 5
@@ -163,7 +182,10 @@ def _python_select(current_time: str, posts_today: int, last_post_times: dict) -
     if not scored:
         return {**base, "blocked": True, "block_reason": "All pillars posted within last 90 minutes", "proceed": False}
 
-    best = max(scored, key=lambda p: (scored[p], last_post_times.get(p) or "0000"))
+    # Tiebreaker: among equal-scored pillars pick the LEAST recently posted
+    # (highest age in seconds).  The old string comparison picked the MOST
+    # recently posted (highest ISO string = latest date), which was backwards.
+    best = max(scored, key=lambda p: (scored[p], _age_seconds(last_post_times.get(p), now_dt)))
     others = {p: s for p, s in scored.items() if p != best}
     runner_up = max(others, key=lambda p: others[p]) if others else None
     best_ts = 10 if best in favorites else 5
@@ -182,13 +204,6 @@ def _python_select(current_time: str, posts_today: int, last_post_times: dict) -
 
 # ── LLM selector ─────────────────────────────────────────────────────────────
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 async def _llm_select(current_time: str, posts_today: int, last_post_times: dict) -> dict | None:
@@ -211,15 +226,30 @@ async def _llm_select(current_time: str, posts_today: int, last_post_times: dict
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-async def select_pillar() -> dict:
-    """Decide which pillar to post right now. LLM → Python fallback."""
+async def select_pillar(
+    allowed_pillars: list[str] | None = None,
+    account_id: int | None = None,
+) -> dict:
+    """Decide which pillar to post right now. LLM → Python fallback.
+    allowed_pillars restricts selection to the given list (for per-account pillar sets).
+    account_id scopes the daily-post count to this account only.
+    """
     now_dt       = datetime.now(PHT)
     current_time = now_dt.strftime("%H:%M")
-    posts_today  = _get_posts_today()
-    last_times   = _get_last_post_times()
+    posts_today  = _get_posts_today(account_id=account_id)
+    last_times   = _get_last_post_times(pillars=allowed_pillars)
+
+    # Filter to allowed pillars for this account
+    if allowed_pillars:
+        last_times = {p: v for p, v in last_times.items() if p in allowed_pillars}
 
     result = await _llm_select(current_time, posts_today, last_times)
     if result is None:
+        result = _python_select(current_time, posts_today, last_times)
+        result["_used_fallback"] = True
+
+    # Enforce allowed_pillars filter on result (LLM may ignore it)
+    if allowed_pillars and result.get("selected_pillar") not in allowed_pillars:
         result = _python_select(current_time, posts_today, last_times)
         result["_used_fallback"] = True
 

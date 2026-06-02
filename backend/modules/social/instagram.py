@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from pathlib import Path
 
@@ -12,44 +13,47 @@ _POLL_INTERVAL = 5   # seconds between status checks
 _POLL_MAX      = 24  # max polls before timeout (~2 minutes)
 
 
-async def _credentials() -> tuple[str, str] | None:
-    """Return (ig_user_id, access_token) for the active account, or None."""
-    active = await get_setting("active_ig_account") or "1"
-    if active == "2":
-        ig_user_id   = await get_key("ig_user_id_2")
-        access_token = await get_key("instagram_2")
-    else:
-        ig_user_id   = await get_key("ig_user_id")
-        access_token = await get_key("instagram")
-    if ig_user_id and access_token:
-        return ig_user_id, access_token
-    return None
+def _auth_headers(access_token: str) -> dict[str, str]:
+    """Return Authorization header carrying the bearer token.
+
+    Sending the token in an HTTP header instead of a URL query param prevents
+    it from appearing in server access logs, proxy logs, and browser history.
+    The Meta Graph API accepts `Authorization: Bearer <token>` on all endpoints.
+    """
+    return {"Authorization": f"Bearer {access_token}"}
 
 
-async def verify_token() -> dict:
+async def _credentials(account_slug: str = "default") -> tuple[str, str] | None:
+    """Return (ig_user_id, access_token) for the given account slug, or None."""
+    from backend.modules.accounts.manager import get_ig_credentials
+    return await get_ig_credentials(account_slug)
+
+
+async def verify_token(account_slug: str = "default") -> dict:
     """Check whether the stored Instagram token is valid and return account info."""
-    creds = await _credentials()
+    creds = await _credentials(account_slug)
     if not creds:
         return {"valid": False, "reason": "credentials not configured"}
 
     ig_user_id, access_token = creds
+    headers = _auth_headers(access_token)
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
                 f"{_GRAPH}/{ig_user_id}",
-                params={
-                    "fields": "id,username,account_type,followers_count",
-                    "access_token": access_token,
-                },
+                params={"fields": "id,username,account_type,followers_count"},
+                headers=headers,
             )
             data = resp.json()
             if "error" in data:
                 return {"valid": False, "reason": data["error"].get("message", "unknown")}
 
-            # Check token expiry
+            # Check token expiry — input_token is the token being inspected (query param
+            # is required by this endpoint); the authenticating token goes in the header.
             debug = await client.get(
                 f"{_GRAPH}/debug_token",
-                params={"input_token": access_token, "access_token": access_token},
+                params={"input_token": access_token},
+                headers=headers,
             )
             debug_data = debug.json().get("data", {})
             expires_at = debug_data.get("expires_at", 0)
@@ -69,27 +73,28 @@ async def verify_token() -> dict:
         return {"valid": False, "reason": str(exc)}
 
 
-async def post_image(image_url: str, caption: str) -> dict:
+async def post_image(image_url: str, caption: str, account_slug: str = "default") -> dict:
     """
     Post a single image to Instagram via the Graph API.
     image_url must be a publicly accessible URL.
     """
-    creds = await _credentials()
+    creds = await _credentials(account_slug)
     if not creds:
         return {"success": False, "manual_post_required": True,
                 "reason": "Instagram credentials not configured"}
 
     ig_user_id, access_token = creds
+    headers = _auth_headers(access_token)
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            # Step 1: Create media container
+            # Step 1: Create media container — POST body keeps token out of URL
             create = await client.post(
                 f"{_GRAPH}/{ig_user_id}/media",
-                params={
-                    "image_url":    image_url,
-                    "caption":      caption,
-                    "access_token": access_token,
+                data={
+                    "image_url": image_url,
+                    "caption":   caption,
                 },
+                headers=headers,
             )
             create_data = create.json()
             if "error" in create_data:
@@ -100,7 +105,8 @@ async def post_image(image_url: str, caption: str) -> dict:
             # Step 2: Publish
             publish = await client.post(
                 f"{_GRAPH}/{ig_user_id}/media_publish",
-                params={"creation_id": creation_id, "access_token": access_token},
+                data={"creation_id": creation_id},
+                headers=headers,
             )
             pub_data = publish.json()
             if "error" in pub_data:
@@ -112,32 +118,32 @@ async def post_image(image_url: str, caption: str) -> dict:
         return {"success": False, "error": str(exc)}
 
 
-async def post_reel(video_url: str, caption: str) -> dict:
+async def post_reel(video_url: str, caption: str, account_slug: str = "default") -> dict:
     """
     Post a Reel (video) to Instagram.
     video_url must be a publicly accessible MP4 URL.
     If PUBLIC_BASE_URL is not configured, returns manual_post_required.
     """
-    creds = await _credentials()
+    creds = await _credentials(account_slug)
     if not creds:
         return {"success": False, "manual_post_required": True,
                 "reason": "Instagram credentials not configured"}
 
     ig_user_id, access_token = creds
-    import asyncio as _asyncio
+    headers = _auth_headers(access_token)
 
     try:
         async with httpx.AsyncClient(timeout=60) as client:
-            # Step 1: Create Reel container
+            # Step 1: Create Reel container — POST body keeps token out of URL
             create = await client.post(
                 f"{_GRAPH}/{ig_user_id}/media",
-                params={
-                    "video_url":    video_url,
-                    "caption":      caption,
-                    "media_type":   "REELS",
+                data={
+                    "video_url":     video_url,
+                    "caption":       caption,
+                    "media_type":    "REELS",
                     "share_to_feed": "true",
-                    "access_token": access_token,
                 },
+                headers=headers,
             )
             create_data = create.json()
             if "error" in create_data:
@@ -147,10 +153,11 @@ async def post_reel(video_url: str, caption: str) -> dict:
 
             # Step 2: Poll until FINISHED
             for _ in range(_POLL_MAX):
-                await _asyncio.sleep(_POLL_INTERVAL)
+                await asyncio.sleep(_POLL_INTERVAL)
                 status_resp = await client.get(
                     f"{_GRAPH}/{creation_id}",
-                    params={"fields": "status_code", "access_token": access_token},
+                    params={"fields": "status_code"},
+                    headers=headers,
                 )
                 code = status_resp.json().get("status_code", "")
                 if code == "FINISHED":
@@ -163,7 +170,8 @@ async def post_reel(video_url: str, caption: str) -> dict:
             # Step 3: Publish
             publish = await client.post(
                 f"{_GRAPH}/{ig_user_id}/media_publish",
-                params={"creation_id": creation_id, "access_token": access_token},
+                data={"creation_id": creation_id},
+                headers=headers,
             )
             pub_data = publish.json()
             if "error" in pub_data:

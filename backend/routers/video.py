@@ -9,8 +9,9 @@ from backend.modules.video.stock import search_clips, get_clip_for_pillar
 from backend.modules.video.assembler import assemble
 from backend.modules.video.scene_builder import build_video
 from backend.modules.video.studio_pipeline import (
-    suggest_topics, generate_studio_script, run_pipeline,
+    suggest_topics, generate_studio_script, run_pipeline, _CLIPS_DIR,
 )
+from backend.modules.accounts.manager import get_account
 from backend.config import PILLARS, MEDIA_DIR
 
 router = APIRouter(prefix="/api/video", tags=["video"])
@@ -24,21 +25,30 @@ _pending: dict[str, dict] = {}
 # ── Studio models ─────────────────────────────────────────────────────────────
 
 class TopicsRequest(BaseModel):
-    pillar: str
-    count: int = 5
+    pillar:     str
+    count:      int = 5
+    account_id: int | None = None
 
 
 class ScriptRequest(BaseModel):
-    pillar: str
-    topic: str
+    pillar:               str
+    topic:                str
+    language:             str = "en"
+    tts_voice:            str = "en-US-JennyNeural"
+    account_id:           int | None = None
+    target_duration_secs: int = 90
 
 
 class StudioStartRequest(BaseModel):
-    pillar: str
-    topic: str
-    scenes: list[dict]          # [{idx, text, keywords}]
-    caption: str
-    hashtags: list[str]
+    pillar:               str
+    topic:                str
+    scenes:               list[dict]   # [{idx, text, keywords}]
+    caption:              str
+    hashtags:             list[str]
+    language:             str = "en"
+    tts_voice:            str = "en-US-JennyNeural"
+    account_id:           int | None = None
+    target_duration_secs: int = 90
 
 
 # ── Studio endpoints ──────────────────────────────────────────────────────────
@@ -46,33 +56,37 @@ class StudioStartRequest(BaseModel):
 @router.post("/studio/topics")
 async def api_studio_topics(req: TopicsRequest):
     """Suggest trending topic ideas for the given pillar."""
-    if req.pillar not in PILLARS:
-        raise HTTPException(status_code=400, detail=f"Unknown pillar: {req.pillar}")
-    topics = await suggest_topics(req.pillar, count=req.count)
+    account = get_account(req.account_id) if req.account_id else None
+    topics = await suggest_topics(req.pillar, count=req.count, account=account)
     return {"topics": topics}
 
 
 @router.post("/studio/script")
 async def api_studio_script(req: ScriptRequest):
-    """Generate a 6-scene script + caption + hashtags for the given pillar/topic."""
-    if req.pillar not in PILLARS:
-        raise HTTPException(status_code=400, detail=f"Unknown pillar: {req.pillar}")
-    data = await generate_studio_script(req.pillar, req.topic)
+    """Generate a script + caption + hashtags scaled to the requested duration."""
+    account = get_account(req.account_id) if req.account_id else None
+    data = await generate_studio_script(
+        req.pillar, req.topic,
+        language=req.language,
+        account=account,
+        target_duration_secs=max(15, req.target_duration_secs),
+    )
     return data
 
 
 @router.post("/studio/start")
 async def api_studio_start(req: StudioStartRequest):
     """Register a studio job and return a job_id for SSE streaming."""
-    if req.pillar not in PILLARS:
-        raise HTTPException(status_code=400, detail=f"Unknown pillar: {req.pillar}")
     job_id = uuid.uuid4().hex[:8]
     _pending[job_id] = {
-        "pillar":   req.pillar,
-        "topic":    req.topic,
-        "scenes":   req.scenes,
-        "caption":  req.caption,
-        "hashtags": req.hashtags,
+        "pillar":               req.pillar,
+        "topic":                req.topic,
+        "scenes":               req.scenes,
+        "caption":              req.caption,
+        "hashtags":             req.hashtags,
+        "tts_voice":            req.tts_voice,
+        "account_id":           req.account_id,
+        "target_duration_secs": max(15, req.target_duration_secs),
     }
     return {"job_id": job_id}
 
@@ -84,6 +98,8 @@ async def api_studio_stream(job_id: str):
     if not params:
         raise HTTPException(status_code=404, detail="Job not found or already started")
 
+    account = get_account(params["account_id"]) if params.get("account_id") else None
+
     async def _generate():
         async for event in run_pipeline(
             pillar=params["pillar"],
@@ -92,6 +108,8 @@ async def api_studio_stream(job_id: str):
             caption=params["caption"],
             hashtags=params["hashtags"],
             job_id=job_id,
+            tts_voice=params.get("tts_voice", "en-US-JennyNeural"),
+            account=account,
         ):
             yield f"data: {json.dumps(event)}\n\n"
 
@@ -100,6 +118,20 @@ async def api_studio_stream(job_id: str):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.delete("/studio/clip-cache")
+async def api_clear_clip_cache():
+    """Delete all cached Pexels clips so next generation fetches fresh ones."""
+    removed = 0
+    if _CLIPS_DIR.exists():
+        for f in _CLIPS_DIR.glob("*.mp4"):
+            try:
+                f.unlink()
+                removed += 1
+            except Exception:
+                pass
+    return {"cleared": removed, "message": f"Removed {removed} cached clip(s)"}
 
 
 class AssembleRequest(BaseModel):
@@ -180,18 +212,25 @@ async def api_assemble(req: AssembleRequest):
 @router.post("/generate")
 async def generate_video(req: GenerateRequest):
     """
-    Full standalone video generation pipeline — no prior pipeline run needed.
+    Generate-only video pipeline — no Instagram posting, no automation.
     LLM script → AI images → TTS audio → FFmpeg scenes → concat → subtitles → MP4
-    Takes ~2–5 minutes on CPU. Returns downloadable filename.
+    Takes ~2–5 minutes on CPU. Returns filename + download URL.
     """
     if req.pillar not in PILLARS:
         raise HTTPException(status_code=400, detail=f"Unknown pillar: {req.pillar}")
     try:
         out = await build_video(pillar=req.pillar, topic=req.topic)
+        size_mb = round(out.stat().st_size / (1024 * 1024), 1)
+        download_url = f"http://localhost:8765/api/video/download/{out.name}"
         return {
-            "filename":   out.name,
-            "video_path": str(out),
-            "size_bytes": out.stat().st_size,
+            "filename":     out.name,
+            "video_path":   str(out),
+            "size_bytes":   out.stat().st_size,
+            "size_mb":      size_mb,
+            "download_url": download_url,
+            "status":       "ready",
+            "posted":       False,
+            "message":      f"Video generated ({size_mb} MB). Download it at: {download_url}",
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))

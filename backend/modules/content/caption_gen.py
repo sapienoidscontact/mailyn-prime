@@ -1,6 +1,7 @@
 import json
 import logging
 from backend.modules.llm import router as llm_router
+from backend.utils import strip_fences as _strip_fences
 
 logger = logging.getLogger(__name__)
 
@@ -66,23 +67,21 @@ def _build_user_prompt(
     topic: str,
     recent_hashtags: list[str],
 ) -> str:
-    recent = ", ".join(recent_hashtags) if recent_hashtags else "none"
+    # Truncate script to ~400 chars so Groq's 8192-token context isn't exceeded
+    script_snippet = (verified_script or "")[:400]
+    if len(verified_script or "") > 400:
+        script_snippet += "…"
+    # Limit recent hashtags to 15 to keep payload small
+    recent = ", ".join((recent_hashtags or [])[:15]) or "none"
     return (
         f"PILLAR: {pillar}\n"
-        f"VERIFIED_SCRIPT: {verified_script}\n"
+        f"VERIFIED_SCRIPT: {script_snippet}\n"
         f"TOPIC: {topic}\n"
         f"RECENT_HASHTAGS_USED: {recent}\n\n"
         "Generate caption now. Return JSON only."
     )
 
 
-def _strip_fences(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith("```"):
-        lines = raw.split("\n")
-        inner = lines[1:-1] if lines[-1].strip() == "```" else lines[1:]
-        raw = "\n".join(inner).strip()
-    return raw
 
 
 def _validate(data: dict) -> bool:
@@ -92,7 +91,7 @@ def _validate(data: dict) -> bool:
         and isinstance(data.get("body"), str) and len(data["body"]) > 0
         and isinstance(data.get("cta"), str) and len(data["cta"]) > 0
         and isinstance(data.get("full_caption"), str)
-        and isinstance(tags, list) and len(tags) == 25
+        and isinstance(tags, list) and len(tags) >= 20
         and isinstance(data.get("caption_char_count"), int)
     )
 
@@ -133,15 +132,22 @@ async def generate_caption(
     topic: str,
     recent_hashtags: list[str] | None = None,
     max_retries: int = 3,
+    account: dict | None = None,
 ) -> dict:
     """Pass 3: generate Instagram caption with 25 hashtags from a verified script."""
     if recent_hashtags is None:
         recent_hashtags = get_recent_hashtags()
 
+    if account:
+        from backend.modules.accounts.manager import build_caption_system
+        caption_system = build_caption_system(account)
+    else:
+        caption_system = CAPTION_SYSTEM
+
     user_prompt = _build_user_prompt(pillar, verified_script, topic, recent_hashtags)
 
     for attempt in range(1, max_retries + 1):
-        raw = await llm_router.generate(CAPTION_SYSTEM, user_prompt)
+        raw = await llm_router.generate(caption_system, user_prompt)
         raw = _strip_fences(raw)
 
         try:

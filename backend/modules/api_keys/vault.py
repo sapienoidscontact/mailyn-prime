@@ -2,12 +2,17 @@ import os
 from cryptography.fernet import Fernet
 from backend.database import get_connection
 
+_fernet_instance: Fernet | None = None
+
 
 def _fernet() -> Fernet:
-    key = os.environ.get("FERNET_KEY")
-    if not key:
-        raise RuntimeError("FERNET_KEY environment variable is not set")
-    return Fernet(key.encode())
+    global _fernet_instance
+    if _fernet_instance is None:
+        key = os.environ.get("FERNET_KEY")
+        if not key:
+            raise RuntimeError("FERNET_KEY environment variable is not set")
+        _fernet_instance = Fernet(key.encode())
+    return _fernet_instance
 
 
 async def get_key(provider: str) -> str | None:

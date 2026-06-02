@@ -1,0 +1,2562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🌴 Palawan Creator — Social Media Automation</title>
+  
+  <!-- Modern Typography from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <style>
+    /* ── SLATE-LIGHT SaaS DESIGN SYSTEM ── */
+    :root {
+      --bg-main: #f8fafc; /* Friendly, soft background */
+      --bg-sidebar: #0f172a; /* Slate dark sidebar for premium high-contrast style */
+      --bg-card: #ffffff; /* Clean pure white cards */
+      --bg-card-hover: #ffffff;
+      --border-color: #e2e8f0; /* Soft grey borders */
+      --border-hover: rgba(16, 185, 129, 0.35);
+      
+      --color-primary: #059669; /* Rich Emerald Green (highly readable on light background) */
+      --color-primary-glow: rgba(16, 185, 129, 0.08);
+      --color-secondary: #0891b2; /* Professional Teal */
+      --color-accent: #ea580c; /* Coral Orange */
+      
+      --text-main: #0f172a; /* Slate Black for high readability */
+      --text-muted: #475569; /* Muted slate grey */
+      --text-dark: #64748b; /* Soft labels */
+      
+      --glass-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(0, 0, 0, 0.02);
+      --transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      scrollbar-width: thin;
+      scrollbar-color: #cbd5e1 transparent;
+    }
+    
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    *::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 10px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background: var(--color-primary);
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+    
+    h1, h2, h3, h4, .font-heading {
+      font-family: 'Outfit', sans-serif;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    /* ── APP LAYOUT ── */
+    .app-container {
+      display: flex;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    /* Decorative neon ambient grids (super soft in light mode) */
+    .ambient-glow-1 {
+      position: absolute;
+      top: -20%;
+      right: -10%;
+      width: 600px;
+      height: 600px;
+      background: radial-gradient(circle, rgba(8, 145, 178, 0.03) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .ambient-glow-2 {
+      position: absolute;
+      bottom: -10%;
+      left: 10%;
+      width: 500px;
+      height: 500px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.03) 0%, rgba(0,0,0,0) 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── DARK-SLATE SIDEBAR ── */
+    aside {
+      width: 260px;
+      background-color: var(--bg-sidebar);
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 10;
+      position: relative;
+    }
+
+    .brand-section {
+      padding: 24px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      background: linear-gradient(135deg, #10b981, #06b6d4);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+    }
+    
+    .brand-name {
+      font-size: 18px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    
+    .brand-badge {
+      font-size: 9px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.2);
+      padding: 2px 6px;
+      border-radius: 20px;
+      font-weight: bold;
+    }
+
+    nav {
+      flex-grow: 1;
+      padding: 16px 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 16px;
+      color: #94a3b8;
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      border-radius: 10px;
+      transition: var(--transition);
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    
+    .nav-item:hover {
+      color: #ffffff;
+      background-color: rgba(255, 255, 255, 0.04);
+    }
+    
+    .nav-item.active {
+      color: #34d399;
+      background-color: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.2);
+      font-weight: 600;
+    }
+
+    .nav-icon {
+      font-size: 16px;
+      width: 20px;
+      text-align: center;
+    }
+
+    /* Account Switcher Widget */
+    .account-switcher-box {
+      padding: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    
+    .active-account-btn {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: var(--transition);
+    }
+    
+    .active-account-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+    
+    .account-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: #10b981;
+      box-shadow: 0 0 8px #10b981;
+    }
+    
+    .account-details {
+      flex-grow: 1;
+      min-width: 0;
+    }
+    
+    .account-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .account-sub {
+      font-size: 10px;
+      color: #64748b;
+    }
+
+    .sidebar-footer {
+      font-size: 10px;
+      color: #64748b;
+      text-align: center;
+      padding-bottom: 12px;
+    }
+
+    /* ── MAIN CONTENT AREA ── */
+    main {
+      flex-grow: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      z-index: 1;
+    }
+
+    header {
+      height: 70px;
+      border-bottom: 1px solid var(--border-color);
+      padding: 0 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(10px);
+    }
+    
+    .header-title-area h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    
+    .header-title-area p {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .server-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.2);
+      padding: 6px 12px;
+      border-radius: 30px;
+      font-size: 11px;
+      color: #047857;
+      font-weight: 600;
+    }
+    
+    .status-ping {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--color-primary);
+      position: relative;
+      animation: pulse 1.8s infinite;
+    }
+    
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .view-viewport {
+      flex-grow: 1;
+      padding: 32px;
+      overflow-y: auto;
+    }
+
+    .view-panel {
+      display: none;
+      animation: fadeSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      max-w: 1200px;
+      margin: 0 auto;
+    }
+    
+    .view-panel.active {
+      display: block;
+    }
+    
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── STUNNING CLEAN WHITE CARDS ── */
+    .glass-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: var(--glass-shadow);
+      transition: var(--transition);
+    }
+    
+    .glass-card:hover {
+      border-color: rgba(16, 185, 129, 0.15);
+    }
+    
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Responsive Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    
+    @media (min-width: 768px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+      .grid-3 { grid-template-columns: repeat(3, 1fr); }
+      .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    /* Form Styles (Sleek Light Inputs) */
+    .form-group {
+      margin-bottom: 16px;
+    }
+    
+    .form-group label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    
+    .input-field, select, textarea {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text-main);
+      font-size: 13.5px;
+      outline: none;
+      transition: var(--transition);
+      font-family: inherit;
+    }
+    
+    .input-field:focus, select:focus, textarea:focus {
+      border-color: var(--color-primary);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+    }
+    
+    textarea {
+      resize: none;
+    }
+
+    /* Button Styles */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 20px;
+      font-size: 13.5px;
+      font-weight: 600;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: var(--transition);
+      font-family: inherit;
+      text-decoration: none;
+    }
+    
+    .btn-primary {
+      background: linear-gradient(135deg, var(--color-primary), #047857);
+      color: white;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.15);
+    }
+    
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.25);
+    }
+    
+    .btn-secondary {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+    }
+    
+    .btn-secondary:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .btn-accent {
+      background: linear-gradient(135deg, var(--color-accent), #c2410c);
+      color: white;
+      box-shadow: 0 4px 12px rgba(249, 115, 22, 0.15);
+    }
+    
+    .btn-accent:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(249, 115, 22, 0.25);
+    }
+    
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+
+    /* Quick Chips */
+    .chip-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    
+    .chip {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      color: #475569;
+      cursor: pointer;
+      transition: var(--transition);
+      user-select: none;
+    }
+    
+    .chip:hover {
+      background: #e2e8f0;
+      color: var(--text-main);
+    }
+    
+    .chip.active {
+      background: var(--color-primary-glow);
+      border-color: var(--color-primary);
+      color: #047857;
+      font-weight: 600;
+    }
+
+    /* ── VIEW SPECIFICS: DASHBOARD ── */
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--glass-shadow);
+    }
+    
+    .stat-value {
+      font-size: 32px;
+      font-weight: 800;
+      font-family: 'Outfit', sans-serif;
+      margin-top: 4px;
+      color: var(--text-main);
+    }
+    
+    .stat-card.emerald .stat-value {
+      color: #059669;
+    }
+    .stat-card.coral .stat-value {
+      color: #ea580c;
+    }
+    .stat-card.cyan .stat-value {
+      color: #0891b2;
+    }
+    
+    .stat-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+
+    /* Dashboard Activity Feed Log Items */
+    .activity-log {
+      max-height: 250px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+    
+    .log-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #cbd5e1;
+      font-size: 12.5px;
+    }
+    
+    .log-item.success { border-left-color: var(--color-primary); }
+    .log-item.error { border-left-color: #ef4444; }
+    .log-item.warning { border-left-color: var(--color-accent); }
+    .log-item.info { border-left-color: var(--color-secondary); }
+    
+    .log-time {
+      font-size: 10.5px;
+      color: var(--text-dark);
+      white-space: nowrap;
+      font-family: monospace;
+      margin-top: 2px;
+    }
+    
+    .log-desc {
+      color: var(--text-main);
+      flex-grow: 1;
+    }
+    
+    .log-pillar {
+      font-size: 10px;
+      font-weight: 700;
+      font-family: monospace;
+      color: #047857;
+      background: rgba(16, 185, 129, 0.1);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* ── VIEW SPECIFICS: NEWS ENGINE ── */
+    .table-container {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+    }
+    
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13.5px;
+      color: #1e293b;
+    }
+    
+    th {
+      background: #f8fafc;
+      padding: 12px 16px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dark);
+      border-bottom: 1px solid var(--border-color);
+      font-weight: 600;
+    }
+    
+    td {
+      padding: 14px 16px;
+      border-bottom: 1px solid #f1f5f9;
+      color: #334155;
+      vertical-align: middle;
+    }
+    
+    tr:last-child td {
+      border-bottom: none;
+    }
+    
+    tr:hover td {
+      background: #f8fafc;
+    }
+    
+    .score-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: bold;
+    }
+    
+    .score-high { background: #d1fae5; color: #065f46; }
+    .score-mid { background: #ffedd5; color: #9a3412; }
+    .score-low { background: #fee2e2; color: #991b1b; }
+
+    /* ── VIEW SPECIFICS: VIDEO STUDIO WIZARD ── */
+    .step-bar-container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 30px;
+      max-width: 500px;
+      margin-left: auto;
+      margin-right: auto;
+      position: relative;
+    }
+    
+    .step-bar-line {
+      position: absolute;
+      top: 15px;
+      left: 20px;
+      right: 20px;
+      height: 2px;
+      background: var(--border-color);
+      z-index: 1;
+    }
+    
+    .step-bar-progress {
+      position: absolute;
+      top: 15px;
+      left: 20px;
+      height: 2px;
+      background: var(--color-primary);
+      z-index: 1;
+      width: 0%;
+      transition: var(--transition);
+    }
+    
+    .step-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 2;
+      position: relative;
+      cursor: pointer;
+    }
+    
+    .step-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-dark);
+      transition: var(--transition);
+    }
+    
+    .step-node.active .step-circle {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.2);
+    }
+    
+    .step-node.done .step-circle {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+      color: white;
+    }
+    
+    .step-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      margin-top: 6px;
+      color: var(--text-dark);
+    }
+    
+    .step-node.active .step-label {
+      color: var(--color-primary);
+    }
+
+    .wizard-step {
+      display: none;
+    }
+    .wizard-step.active {
+      display: block;
+    }
+    
+    /* Studio scenes */
+    .scene-editor-card {
+      background: #f8fafc;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 12px;
+      display: flex;
+      gap: 16px;
+    }
+    
+    .scene-number {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--color-primary-glow);
+      color: var(--color-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: bold;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    
+    /* Live simulated video player */
+    .simulated-player-box {
+      width: 100%;
+      max-width: 320px;
+      aspect-ratio: 9/16;
+      background: #000;
+      border-radius: 20px;
+      border: 4px solid var(--border-color);
+      margin: 0 auto;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 15px 40px rgba(0,0,0,0.15);
+    }
+    
+    .video-canvas-shim {
+      width: 100%;
+      height: 100%;
+      background-size: cover;
+      background-position: center;
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding-bottom: 60px;
+      transition: background-image 1s ease-in-out;
+    }
+    
+    .simulated-caption-overlay {
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(8px);
+      padding: 10px 14px;
+      border-radius: 8px;
+      color: white;
+      text-align: center;
+      max-width: 85%;
+      font-size: 13px;
+      font-weight: 500;
+      border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+      animation: captionBounce 0.4s ease-out;
+    }
+    
+    @keyframes captionBounce {
+      from { transform: scale(0.95); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    
+    .video-controls {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(0,0,0,0.55);
+      padding: 6px 12px;
+      border-radius: 20px;
+      z-index: 5;
+    }
+    
+    .progress-bar-video {
+      flex-grow: 1;
+      height: 4px;
+      background: rgba(255,255,255,0.25);
+      border-radius: 2px;
+      margin: 0 10px;
+      position: relative;
+      overflow: hidden;
+    }
+    
+    .progress-bar-video-fill {
+      height: 100%;
+      background: var(--color-primary);
+      width: 0%;
+    }
+
+    /* ── IMAGE STUDIO COMPOSER ── */
+    .image-preview-container {
+      width: 100%;
+      max-width: 380px;
+      aspect-ratio: 1/1;
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      margin: 0 auto;
+      overflow: hidden;
+      position: relative;
+      box-shadow: var(--glass-shadow);
+      background: #f1f5f9;
+    }
+    
+    .composite-image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    
+    .composite-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.7) 0%, rgba(15, 23, 42, 0.1) 30%, rgba(15, 23, 42, 0.85) 100%);
+      color: white;
+    }
+    
+    .composite-header {
+      font-size: 11px;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #34d399; /* emerald highlight */
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    
+    .composite-headline {
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.25;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+    }
+    
+    .composite-bullet {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12.5px;
+      margin-bottom: 6px;
+      font-weight: 500;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+    }
+
+    /* ── VOICE STUDIO CHATBOT ── */
+    .chatbot-container {
+      display: flex;
+      flex-direction: column;
+      height: 480px;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--glass-shadow);
+    }
+    
+    .chatbot-logs {
+      flex-grow: 1;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #f8fafc;
+    }
+    
+    .bubble {
+      max-width: 75%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      line-height: 1.45;
+    }
+    
+    .bubble.user {
+      align-self: flex-end;
+      background: #d1fae5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      border-bottom-right-radius: 2px;
+    }
+    
+    .bubble.assistant {
+      align-self: flex-start;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      color: #1e293b;
+      border-bottom-left-radius: 2px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+    }
+    
+    .chatbot-input-bar {
+      padding: 16px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      gap: 10px;
+      background: #ffffff;
+    }
+    
+    .mic-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: var(--transition);
+      color: var(--text-dark);
+    }
+    
+    .mic-btn:hover {
+      background: #f1f5f9;
+      color: var(--color-primary);
+      border-color: #cbd5e1;
+    }
+    
+    .mic-btn.listening {
+      background: #fee2e2;
+      border-color: #f87171;
+      color: #ef4444;
+      animation: micPulse 1.2s infinite;
+    }
+    
+    @keyframes micPulse {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+      100% { transform: scale(1); }
+    }
+
+    /* ── TABS INSIDE PANELS ── */
+    .tab-bar {
+      display: flex;
+      gap: 8px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      margin-bottom: 24px;
+    }
+    
+    .tab-btn {
+      flex-grow: 1;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-dark);
+      cursor: pointer;
+      text-align: center;
+      transition: var(--transition);
+      user-select: none;
+    }
+    
+    .tab-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+      border: 1px solid var(--border-color);
+      font-weight: 600;
+    }
+
+    /* LLM Map Layout */
+    .llm-node {
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 16px;
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      position: relative;
+    }
+    
+    .llm-node.active {
+      border-color: #10b981;
+      background: #ecfdf5;
+    }
+    
+    .llm-badge {
+      font-size: 10px;
+      font-weight: bold;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    
+    .llm-badge.green { background: #d1fae5; color: #065f46; }
+    .llm-badge.yellow { background: #ffedd5; color: #9a3412; }
+    .llm-badge.gray { background: #f1f5f9; color: var(--text-dark); }
+  </style>
+</head>
+<body>
+
+<!-- AUTH OVERLAY PORTAL -->
+<div id="auth-portal-overlay" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: #f8fafc; z-index: 10000; display: flex; align-items: center; justify-content: center; overflow: auto;">
+  <div class="glass-card" style="width: 100%; max-width: 440px; margin: 20px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 10px 10px -5px rgba(0, 0, 0, 0.04); border-radius: 20px; background: #ffffff; border: 1px solid #e2e8f0; padding: 32px;">
+    <div style="text-align: center; margin-bottom: 24px;">
+      <span style="font-size: 32px; display: inline-block; margin-bottom: 8px;">🌴</span>
+      <h2 style="font-size: 24px; font-weight: 800; color: #0f172a; font-family: 'Outfit';">Palawan Creator</h2>
+      <p style="font-size: 13px; color: #64748b; margin-top: 4px;">AI Content Automation Studio</p>
+    </div>
+    
+    <!-- Tab switcher -->
+    <div class="tab-bar" style="margin-bottom: 20px;">
+      <div class="tab-btn active" id="auth-tab-signin" onclick="switchAuthTab('signin')">Sign In</div>
+      <div class="tab-btn" id="auth-tab-signup" onclick="switchAuthTab('signup')">Sign Up</div>
+    </div>
+    
+    <!-- Sign In Form -->
+    <div id="auth-form-signin" class="auth-form-step">
+      <form onsubmit="handleAuthSubmit(event, 'signin')">
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" class="input-field" id="signin-email" required placeholder="name@domain.com" value="creator@palawan.ph">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" class="input-field" id="signin-password" required placeholder="••••••••" value="palawan123">
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #475569; cursor: pointer;">
+            <input type="checkbox" style="accent-color: var(--color-primary);" checked> Remember me
+          </label>
+          <a href="#" onclick="alert('Demo Mode: Your password is palawan123')" style="font-size: 12.5px; color: var(--color-primary); text-decoration: none; font-weight: 500;">Forgot password?</a>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 14.5px;">Sign In to Studio</button>
+      </form>
+    </div>
+    
+    <!-- Sign Up Form -->
+    <div id="auth-form-signup" class="auth-form-step" style="display: none;">
+      <form onsubmit="handleAuthSubmit(event, 'signup')">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" class="input-field" id="signup-name" placeholder="E.g., Maria Santos">
+        </div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" class="input-field" id="signup-email" required placeholder="name@domain.com">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" class="input-field" id="signup-password" required placeholder="Create password (min 6 chars)">
+        </div>
+        <div style="display: flex; align-items: center; margin-bottom: 20px;">
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #475569; cursor: pointer; text-align: left; line-height: 1.4;">
+            <input type="checkbox" style="accent-color: var(--color-primary);" required> I agree to the local privacy policies
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 14.5px;">Create Account</button>
+      </form>
+    </div>
+    
+    <!-- Guest Bypass Button -->
+    <div style="text-align: center; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
+      <button class="btn btn-secondary" style="width: 100%; padding: 10px; font-size: 13.5px;" onclick="bypassAuth()">
+        🚀 Run as Guest (Instant Demo Access)
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="app-container">
+  <!-- Neon Orbs -->
+  <div class="ambient-glow-1"></div>
+  <div class="ambient-glow-2"></div>
+  
+  <!-- SIDEBAR -->
+  <aside>
+    <div class="brand-section">
+      <div class="brand-logo">🌴</div>
+      <div>
+        <h1 class="brand-name">Palawan</h1>
+        <div class="brand-badge">CREATOR</div>
+      </div>
+    </div>
+    
+    <nav id="sidebar-nav">
+      <div class="nav-item active" data-view="dashboard">
+        <span class="nav-icon">◉</span> Dashboard
+      </div>
+      <div class="nav-item" data-view="news">
+        <span class="nav-icon">◈</span> News Engine
+      </div>
+      <div class="nav-item" data-view="video">
+        <span class="nav-icon">▶</span> Video Studio
+      </div>
+      <div class="nav-item" data-view="image">
+        <span class="nav-icon">⬛</span> Image Studio
+      </div>
+      <div class="nav-item" data-view="voice">
+        <span class="nav-icon">♪</span> Voice Studio
+      </div>
+      <div class="nav-item" data-view="accounts">
+        <span class="nav-icon">⊕</span> Accounts
+      </div>
+      <div class="nav-item" data-view="niche">
+        <span class="nav-icon">◎</span> Niche personas
+      </div>
+      <div class="nav-item" data-view="llm-keys">
+        <span class="nav-icon">⚿</span> LLM & API Keys
+      </div>
+      <div class="nav-item" data-view="automation">
+        <span class="nav-icon">⚙</span> Automation
+      </div>
+    </nav>
+    
+    <div class="account-switcher-box">
+      <div class="active-account-btn" onclick="toggleAccountMenu()">
+        <div class="account-indicator"></div>
+        <div class="account-details">
+          <p class="account-name" id="selected-profile-name">Puerto Princesa Community</p>
+          <p class="account-sub" id="selected-profile-slug">Taglish · Active</p>
+        </div>
+        <span style="font-size: 9px; color: var(--text-dark);">▼</span>
+      </div>
+    </div>
+    <div class="sidebar-footer" style="padding: 10px 16px; display: flex; flex-direction: column; gap: 8px;">
+      <button class="btn btn-secondary" style="font-size: 11px; padding: 6px 10px; width: 100%; background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.1); color: #94a3b8;" onmouseover="this.style.color='#ffffff'; this.style.borderColor='rgba(255,255,255,0.2)'" onmouseout="this.style.color='#94a3b8'; this.style.borderColor='rgba(255,255,255,0.1)'" onclick="handleLogOut()">
+        🚪 Log Out of Studio
+      </button>
+      <div style="font-size: 10px; color: #64748b;">Puerto Princesa, Palawan</div>
+    </div>
+  </aside>
+  
+  <!-- MAIN MAIN VIEW -->
+  <main>
+    <!-- HEADER -->
+    <header>
+      <div class="header-title-area">
+        <h2 id="current-view-title">Dashboard</h2>
+        <p id="current-view-desc">Real-time content generation overview and performance indicators.</p>
+      </div>
+      
+      <div class="header-right">
+        <div class="server-status">
+          <div class="status-ping"></div>
+          Hostinger Engine Active
+        </div>
+      </div>
+    </header>
+    
+    <!-- VIEWPORT -->
+    <div class="view-viewport">
+      
+      <!-- ── DASHBOARD VIEW ── -->
+      <div class="view-panel active" id="view-dashboard">
+        <div class="grid-4" style="margin-bottom: 24px;">
+          <div class="stat-card emerald">
+            <p class="stat-label">Total Reels Generated</p>
+            <p class="stat-value" id="stat-total-reels">148</p>
+          </div>
+          <div class="stat-card cyan">
+            <p class="stat-label">Reel Completion Rate</p>
+            <p class="stat-value">98.6%</p>
+          </div>
+          <div class="stat-card coral">
+            <p class="stat-label">Active Persons</p>
+            <p class="stat-value">7</p>
+          </div>
+          <div class="stat-card">
+            <p class="stat-label">Scheduled Post Interval</p>
+            <p class="stat-value">90m</p>
+          </div>
+        </div>
+        
+        <div class="grid-2">
+          <div class="glass-card">
+            <h3 class="card-title">Recent Automated Actions</h3>
+            <div class="activity-log" id="dashboard-activity-log">
+              <!-- Logs inserted dynamically -->
+            </div>
+          </div>
+          
+          <div class="glass-card">
+            <h3 class="card-title">Constitutional Safety Gates Status</h3>
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.02); padding-bottom: 8px;">
+                <span style="font-size: 13.5px; font-weight: 500;">Fact-Check Accuracy Gate</span>
+                <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">PASSING (100%)</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.02); padding-bottom: 8px;">
+                <span style="font-size: 13.5px; font-weight: 500;">Name & PII Redaction Filter</span>
+                <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">ACTIVE</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.02); padding-bottom: 8px;">
+                <span style="font-size: 13.5px; font-weight: 500;">Neutral Non-Partisan Gate</span>
+                <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">ACTIVE</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.02); padding-bottom: 8px;">
+                <span style="font-size: 13.5px; font-weight: 500;">Filipino TTS Pronunciation Safety</span>
+                <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">100% READABLE</span>
+              </div>
+            </div>
+            
+            <div style="margin-top: 24px; padding: 12px; background: rgba(6, 182, 212, 0.05); border: 1px dashed rgba(6, 182, 212, 0.2); border-radius: 8px;">
+              <p style="font-size: 11.5px; color: var(--color-secondary); line-height: 1.4;">
+                <strong>ℹ️ Safe Hostinger Deploy note:</strong> Your custom Constitutional Stack remains fully functional frontend-client-side inside the news feed promotion pipeline!
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── NEWS ENGINE VIEW ── -->
+      <div class="view-panel" id="view-news">
+        <div class="glass-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+            <h3 class="card-title" style="margin-bottom: 0;">Palawan RSS Headline Engine</h3>
+            <button class="btn btn-primary" style="padding: 6px 14px; font-size: 12px;" onclick="refreshNewsFeed()">
+              🔄 Fetch Fresh RSS Feeds
+            </button>
+          </div>
+          
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Source & News Headline</th>
+                  <th>Local Score</th>
+                  <th>Safety Gate</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="news-table-body">
+                <!-- Rows inserted dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── VIDEO STUDIO VIEW ── -->
+      <div class="view-panel" id="view-video">
+        <div class="step-bar-container">
+          <div class="step-bar-line"></div>
+          <div class="step-bar-progress" id="wizard-progress-bar"></div>
+          
+          <div class="step-node active" id="step-node-1">
+            <div class="step-circle">1</div>
+            <div class="step-label">Topic</div>
+          </div>
+          <div class="step-node" id="step-node-2">
+            <div class="step-circle">2</div>
+            <div class="step-label">Script</div>
+          </div>
+          <div class="step-node" id="step-node-3">
+            <div class="step-circle">3</div>
+            <div class="step-label">Process</div>
+          </div>
+          <div class="step-node" id="step-node-4">
+            <div class="step-circle">4</div>
+            <div class="step-label">Result</div>
+          </div>
+        </div>
+        
+        <!-- STEP 1: TOPIC CHOOSE -->
+        <div class="wizard-step active" id="wizard-step-1">
+          <div class="glass-card">
+            <h3 class="card-title">Describe Your Video Niche</h3>
+            <div class="form-group">
+              <label>Topic Category or Content Pillar</label>
+              <input type="text" class="input-field" id="video-pillar-input" value="BALITA_NGAYON">
+              <div class="chip-container">
+                <span class="chip active" onclick="selectVideoPillar('BALITA_NGAYON', this)">BALITA_NGAYON</span>
+                <span class="chip" onclick="selectVideoPillar('HIWAGA_KALIKASAN', this)">HIWAGA_KALIKASAN</span>
+                <span class="chip" onclick="selectVideoPillar('LUTONG_PALAWAN', this)">LUTONG_PALAWAN</span>
+                <span class="chip" onclick="selectVideoPillar('JOB_ALERT', this)">JOB_ALERT</span>
+                <span class="chip" onclick="selectVideoPillar('GOV_SCHEMES', this)">GOV_SCHEMES</span>
+              </div>
+            </div>
+            
+            <div class="grid-2">
+              <div class="form-group">
+                <label>Language Preset</label>
+                <select id="video-lang-select" onchange="updateNarratorList()">
+                  <option value="tl">Taglish (Filipino)</option>
+                  <option value="en">English (US)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Narrator / Speaker Voice</label>
+                <select id="video-voice-select">
+                  <option value="fil-PH-BlessicaNeural">Blessica (Filipino, female)</option>
+                  <option value="fil-PH-AngeloNeural">Angelo (Filipino, male)</option>
+                </select>
+              </div>
+            </div>
+            
+            <div class="form-group">
+              <label>What topic do you want the video to explain?</label>
+              <textarea id="video-topic-input" rows="3" placeholder="Describe the topic..."></textarea>
+              <div class="chip-container" style="margin-top: 8px;">
+                <span class="chip" onclick="setVideoTopicPrompt('Puerto Princesa clean and green eco-tourism initiative for 2026')">Clean Eco-Tourism</span>
+                <span class="chip" onclick="setVideoTopicPrompt('Traditional recipes of Nanay Mely for Palawans famous Chao Long noodles')">Chao Long Noodles</span>
+                <span class="chip" onclick="setVideoTopicPrompt('High-paying job openings in local Puerto Princesa schools and resorts')">Job Openings</span>
+              </div>
+            </div>
+            
+            <button class="btn btn-primary w-100" style="width: 100%; margin-top: 10px;" onclick="goToWizardStep(2)">
+              Proceed to Script Draft →
+            </button>
+          </div>
+        </div>
+        
+        <!-- STEP 2: SCRIPT DRAFT -->
+        <div class="wizard-step" id="wizard-step-2">
+          <div class="glass-card">
+            <h3 class="card-title">Personified Subtitle & Scene Draft</h3>
+            
+            <div id="scenes-editor-container">
+              <!-- Dynamically rendered scene drafts -->
+            </div>
+            
+            <div class="form-group">
+              <label>Instagram Caption Draft</label>
+              <textarea id="video-caption-textarea" rows="4"></textarea>
+            </div>
+            
+            <div class="grid-2">
+              <button class="btn btn-secondary" onclick="goToWizardStep(1)">← Back to Topic</button>
+              <button class="btn btn-primary" onclick="goToWizardStep(3)">Render Video Reel →</button>
+            </div>
+          </div>
+        </div>
+        
+        <!-- STEP 3: RENDER PROCESS -->
+        <div class="wizard-step" id="wizard-step-3">
+          <div class="glass-card" style="text-align: center; padding: 40px 20px;">
+            <h3 class="card-title" style="justify-content: center; margin-bottom: 24px;">Compiling Video Engine</h3>
+            
+            <div style="width: 100px; height: 100px; margin: 0 auto 20px auto; position: relative;">
+              <div class="status-ping" style="width: 100px; height: 100px; background: rgba(16,185,129,0.05); border: 2px solid var(--color-primary); border-radius: 50%;"></div>
+              <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 24px;">🌴</div>
+            </div>
+            
+            <p style="font-size: 15px; font-weight: bold; margin-bottom: 8px;" id="render-current-status">Initializing render queue...</p>
+            
+            <div style="width: 100%; max-width: 400px; height: 8px; background: rgba(255,255,255,0.05); border-radius: 10px; margin: 0 auto 24px auto; overflow: hidden; border: 1px solid var(--border-color);">
+              <div style="height: 100%; background: var(--color-primary); width: 0%; transition: width 0.3s;" id="render-progress-bar-fill"></div>
+            </div>
+            
+            <div style="background: rgba(0,0,0,0.3); border-radius: 10px; border: 1px solid var(--border-color); max-width: 450px; margin: 0 auto; padding: 16px; text-align: left; height: 150px; overflow-y: auto;" id="render-log-console">
+              <!-- Live log feed -->
+            </div>
+          </div>
+        </div>
+        
+        <!-- STEP 4: REEL PLAYBACK & EXPORT -->
+        <div class="wizard-step" id="wizard-step-4">
+          <div class="grid-2">
+            <div>
+              <div class="simulated-player-box">
+                <div class="video-canvas-shim" id="video-canvas-shim">
+                  <div class="simulated-caption-overlay" id="video-subtitle-overlay">🌴 Palawan Creator Video Player</div>
+                </div>
+                
+                <div class="video-controls">
+                  <span style="font-size: 12px; cursor: pointer; color: white;" onclick="toggleSimulatedReelPlayback()" id="video-play-btn">▶</span>
+                  <div class="progress-bar-video">
+                    <div class="progress-bar-video-fill" id="video-play-progress"></div>
+                  </div>
+                  <span style="font-size: 10px; color: white;" id="video-time-indicator">0:00</span>
+                </div>
+              </div>
+            </div>
+            
+            <div>
+              <div class="glass-card">
+                <h3 class="card-title">Your Generated Video is Ready</h3>
+                <p style="font-size: 13.5px; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">
+                  A highly engaging, portrait Reel has been generated. Subtitles are pre-burned at 25 FPS, aligned to each word.
+                </p>
+                
+                <div style="margin-bottom: 20px;">
+                  <button class="btn btn-primary w-100" style="width: 100%; margin-bottom: 10px;" onclick="simulateReelDownload()">
+                    💾 Download Video (Portrait MP4)
+                  </button>
+                  <button class="btn btn-accent w-100" style="width: 100%;" onclick="simulateReelPublish()">
+                    📸 Auto-Publish to Instagram Reel
+                  </button>
+                </div>
+                
+                <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px;">
+                  <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">Generated Caption</h4>
+                  <p style="font-size: 12px; color: var(--text-muted); white-space: pre-wrap; line-height: 1.5;" id="reel-finished-caption"></p>
+                </div>
+                
+                <button class="btn btn-secondary w-100" style="width: 100%; margin-top: 14px;" onclick="goToWizardStep(1)">
+                  ← Create New Video
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── IMAGE STUDIO VIEW ── -->
+      <div class="view-panel" id="view-image">
+        <div class="tab-bar">
+          <div class="tab-btn active" id="tab-btn-newscard" onclick="switchImageTab('newscard')">News Card Post</div>
+          <div class="tab-btn" id="tab-btn-background" onclick="switchImageTab('background')">Background Image Generator</div>
+        </div>
+        
+        <!-- SUB-TAB NEWS CARD -->
+        <div class="image-sub-panel" id="image-sub-newscard">
+          <div class="grid-2">
+            <div>
+              <div class="glass-card">
+                <h3 class="card-title">Compose News Card</h3>
+                <div class="form-group">
+                  <label>Content Pillar</label>
+                  <input type="text" class="input-field" id="newscard-pillar-input" value="BALITA_NGAYON">
+                </div>
+                <div class="form-group">
+                  <label>Card Title / Headline</label>
+                  <input type="text" class="input-field" id="newscard-headline-input" value="Mabilis na Aksyon Laban sa Dengue" oninput="updateNewsCardPreview()">
+                </div>
+                <div class="form-group">
+                  <label>Bullet Points (Display on Card)</label>
+                  <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <input type="text" class="input-field" id="newscard-b1-input" value="Pagsasagawa ng fogging sa barangay" oninput="updateNewsCardPreview()">
+                    <input type="text" class="input-field" id="newscard-b2-input" value="Pamamahagi ng libreng larvicide" oninput="updateNewsCardPreview()">
+                    <input type="text" class="input-field" id="newscard-b3-input" value="Paglilinis sa mga estero" oninput="updateNewsCardPreview()">
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Background AI Image Prompt</label>
+                  <input type="text" class="input-field" id="newscard-bg-prompt" value="modern clean philippine clinic building high resolution photographic">
+                </div>
+                
+                <button class="btn btn-primary w-100" style="width: 100%;" onclick="generateNewsCardComposer()">
+                  🎨 Generate Image & Compose
+                </button>
+              </div>
+            </div>
+            
+            <div>
+              <div class="image-preview-container">
+                <div class="composite-overlay">
+                  <div class="composite-header">
+                    <span style="font-size: 12px;">🌴</span>
+                    <span id="preview-card-pillar">BALITA_NGAYON</span>
+                  </div>
+                  <div>
+                    <h3 class="composite-headline" id="preview-card-headline">Mabilis na Aksyon Laban sa Dengue</h3>
+                    <div id="preview-card-bullets">
+                      <div class="composite-bullet">✔️ Pagsasagawa ng fogging sa barangay</div>
+                      <div class="composite-bullet">✔️ Pamamahagi ng libreng larvicide</div>
+                      <div class="composite-bullet">✔️ Paglilinis sa mga estero</div>
+                    </div>
+                  </div>
+                </div>
+                <img src="https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=800" class="composite-image" id="newscard-preview-img">
+              </div>
+              
+              <div style="display: flex; gap: 10px; max-width: 380px; margin: 16px auto 0 auto;">
+                <button class="btn btn-secondary flex-grow-1" onclick="downloadNewsCard()">💾 Download JPG</button>
+                <button class="btn btn-accent flex-grow-1" onclick="simulateNewsCardPublish()">📸 Post to Instagram</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- SUB-TAB BACKGROUND -->
+        <div class="image-sub-panel" id="image-sub-background" style="display: none;">
+          <div class="glass-card">
+            <h3 class="card-title">Live AI Background Image Studio</h3>
+            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">
+              Generates absolute, unique AI illustrations or photography optimized for Reel backdrops. Runs live client-side using free Pollinations API!
+            </p>
+            
+            <div class="form-group">
+              <label>Reel Background Prompt</label>
+              <textarea id="bg-generator-prompt" rows="3" placeholder="E.g., tropical sunset beach of Puerto Princesa Palawan digital art hyperrealistic..."></textarea>
+              <div class="chip-container">
+                <span class="chip" onclick="setBgPromptText('Stunning turquoise water lagoons of El Nido Palawan dramatic cliffs, photography')">El Nido Lagoon</span>
+                <span class="chip" onclick="setBgPromptText('Traditional Filipino kitchen with wood stove and tropical ingredients, warm lighting digital art')">Lutong Bahay</span>
+                <span class="chip" onclick="setBgPromptText('A friendly community leader talking to citizens under a mango tree in Palawan, oil painting style')">Personas Talking</span>
+              </div>
+            </div>
+            
+            <button class="btn btn-primary w-100" style="width: 100%; margin-bottom: 24px;" onclick="generateAiBackground()">
+              🚀 Run AI Image Generation
+            </button>
+            
+            <div id="bg-gen-result-container" style="display: none; text-align: center;">
+              <div class="image-preview-container" style="max-width: 270px; aspect-ratio: 9/16;">
+                <img src="" class="composite-image" id="bg-gen-result-img">
+              </div>
+              <button class="btn btn-secondary" style="margin-top: 14px;" onclick="downloadAiBackground()">
+                💾 Save Image File
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── VOICE STUDIO VIEW ── -->
+      <div class="view-panel" id="view-voice">
+        <div class="glass-card">
+          <h3 class="card-title">AI Taglish Voice Assistant</h3>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px; line-height: 1.5;">
+            Interact naturally using your microphone. Uses the browser's Web Speech API to recognize voice prompts in Taglish or English and reply out loud!
+          </p>
+          
+          <div class="chatbot-container">
+            <div class="chatbot-logs" id="voice-chatbot-logs">
+              <div class="bubble assistant">
+                Mabuhay! Handa akong tumulong sa iyong content automation pipeline. Subukan mong sabihin: <strong>"Paki-ulat ang lagay ng panahon"</strong> o <strong>"Simulan ang Video Studio"</strong>!
+              </div>
+            </div>
+            
+            <div class="chatbot-input-bar">
+              <button class="mic-btn" id="voice-mic-btn" onclick="toggleVoiceRecognition()" title="Start/Stop Voice Input">
+                🎤
+              </button>
+              <input type="text" class="input-field" id="voice-chat-input" placeholder="Type a message or click microphone to speak..." onkeydown="if(event.key==='Enter') sendTextToVoiceAssistant()">
+              <button class="btn btn-primary" onclick="sendTextToVoiceAssistant()">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── ACCOUNTS MANAGER VIEW ── -->
+      <div class="view-panel" id="view-accounts">
+        <div class="glass-card">
+          <h3 class="card-title">Linked Social & Community Profiles</h3>
+          <div class="grid-2" id="accounts-list-container">
+            <!-- Account list cards rendered dynamically -->
+          </div>
+        </div>
+        
+        <div class="glass-card">
+          <h3 class="card-title">Create New Profile Target</h3>
+          <div class="grid-3">
+            <div class="form-group">
+              <label>Profile Name</label>
+              <input type="text" class="input-field" id="new-profile-name" placeholder="E.g., Palawan Niche Cook">
+            </div>
+            <div class="form-group">
+              <label>Language Tone</label>
+              <select id="new-profile-lang">
+                <option value="tl">Taglish Code-Switch</option>
+                <option value="en">English Professional</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Personas (CSV)</label>
+              <input type="text" class="input-field" id="new-profile-personas" value="Nanay Mely, Ate Cita">
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="addNewProfile()">Add Profile Target</button>
+        </div>
+      </div>
+      
+      <!-- ── NICHE PERSONAS VIEW ── -->
+      <div class="view-panel" id="view-niche">
+        <div class="glass-card">
+          <h3 class="card-title">Filipino Personas & Script Characters</h3>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+            The 7 distinct community figures used by the LLM Fact-Checking Script Engine to drive authentic engagement.
+          </p>
+          
+          <div class="grid-2" style="gap: 16px;">
+            <div style="background: rgba(255,255,255,0.01); border: 1px solid var(--border-color); padding: 16px; border-radius: 12px;">
+              <span class="brand-badge" style="background: rgba(6,182,212,0.1); color: var(--color-secondary);">BALITA Presets</span>
+              <h4 style="font-size: 15px; margin-top: 8px;">Manong Ronnie (50, Veteran Palaweno Driver)</h4>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.5;">
+                Speaking style is mature, uses calm, factual Taglish. Always preaches community discipline and safety when explaining road rules and local updates.
+              </p>
+            </div>
+            <div style="background: rgba(255,255,255,0.01); border: 1px solid var(--border-color); padding: 16px; border-radius: 12px;">
+              <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">LUTONG_PALAWAN Presets</span>
+              <h4 style="font-size: 15px; margin-top: 8px;">Nanay Mely (62, Expert Chao Long noodle cook)</h4>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.5;">
+                Speaking style is warm, motherly, full of endearments (e.g. "anak", "suki"). Focuses on native cooking, local ingredients, and budget savings.
+              </p>
+            </div>
+            <div style="background: rgba(255,255,255,0.01); border: 1px solid var(--border-color); padding: 16px; border-radius: 12px;">
+              <span class="brand-badge" style="background: rgba(249,115,22,0.1); color: var(--color-accent);">JOB_ALERT Presets</span>
+              <h4 style="font-size: 15px; margin-top: 8px;">Ate Cita (35, Energetic Local HR Officer)</h4>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.5;">
+                Enthusiastic, conversational tone. Uses high-engagement emojis and pushes for complete requirement verification from trusted municipal registries.
+              </p>
+            </div>
+            <div style="background: rgba(255,255,255,0.01); border: 1px solid var(--border-color); padding: 16px; border-radius: 12px;">
+              <span class="brand-badge" style="background: rgba(255,255,255,0.05); color: var(--text-main);">GOV_SCHEMES Presets</span>
+              <h4 style="font-size: 15px; margin-top: 8px;">Manang Nena (58, retired DSWD Social Worker)</h4>
+              <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.5;">
+                Highly organized, explains government requirements and grants step-by-step. Uses clear instruction sets, warning users against online scammers.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- ── LLM & API KEYS VIEW ── -->
+      <div class="view-panel" id="view-llm-keys">
+        <div class="glass-card">
+          <h3 class="card-title">LLM Orchestrator Chain Map</h3>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+            The app utilizes a smart, sequential LLM chain. If a high-tier provider is offline, it automatically falls back down the chain.
+          </p>
+          
+          <div>
+            <div class="llm-node active">
+              <div>
+                <strong style="font-size: 14px;">1. Primary: Google Gemini 2.0 Flash</strong>
+                <p style="font-size: 11px; color: var(--text-muted);">High speed, perfect Taglish code-switching scripts.</p>
+              </div>
+              <span class="llm-badge green">ACTIVE (0ms fallback)</span>
+            </div>
+            
+            <div class="llm-node">
+              <div>
+                <strong style="font-size: 14px;">2. Secondary Fallback: Groq (Llama 3.1)</strong>
+                <p style="font-size: 11px; color: var(--text-muted);">Triggers if Gemini API limits are hit. 14,400 free requests daily.</p>
+              </div>
+              <span class="llm-badge yellow">FALLBACK PREPARED</span>
+            </div>
+            
+            <div class="llm-node">
+              <div>
+                <strong style="font-size: 14px;">3. Tertiary: OpenRouter API</strong>
+                <p style="font-size: 11px; color: var(--text-muted);">Secondary external routing gateway.</p>
+              </div>
+              <span class="llm-badge gray">STANDBY</span>
+            </div>
+            
+            <div class="llm-node">
+              <div>
+                <strong style="font-size: 14px;">4. Zero-Key Fallback: Pollinations.ai (Free Text)</strong>
+                <p style="font-size: 11px; color: var(--text-muted);">Guarantees text generation never fails, even with zero API keys.</p>
+              </div>
+              <span class="llm-badge gray">STANDBY</span>
+            </div>
+          </div>
+        </div>
+        
+        <div class="glass-card">
+          <h3 class="card-title">API Key Configuration</h3>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">
+            Stored safely locally in your browser's persistent storage (`localStorage`).
+          </p>
+          <div class="grid-2">
+            <div class="form-group">
+              <label>Gemini API Key</label>
+              <input type="password" class="input-field" id="key-gemini-input" placeholder="Enter Gemini Key..." onchange="saveApiKeys()">
+            </div>
+            <div class="form-group">
+              <label>Groq API Key</label>
+              <input type="password" class="input-field" id="key-groq-input" placeholder="Enter Groq Key..." onchange="saveApiKeys()">
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="saveApiKeys(true)">Save API Keys</button>
+        </div>
+      </div>
+      
+      <!-- ── AUTOMATION VIEW ── -->
+      <div class="view-panel" id="view-automation">
+        <div class="glass-card">
+          <h3 class="card-title">APScheduler Automation Engine</h3>
+          <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+            Auto-runs every 90 minutes. Pulls the latest RSS, fact-checks, compiles a Reel, and posts it to Instagram.
+          </p>
+          
+          <div style="display: flex; gap: 12px; margin-bottom: 24px;">
+            <button class="btn btn-primary" onclick="triggerImmediateAutomationRun()">
+              🚀 Run Automation Now
+            </button>
+            <button class="btn btn-secondary" onclick="toggleSchedulerState()" id="scheduler-toggle-btn">
+              Pause Automated Scheduler
+            </button>
+          </div>
+          
+          <h4 style="font-size: 14px; margin-bottom: 12px;">Active Scheduler Calendars</h4>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Job Target</th>
+                  <th>Pillar Trigger</th>
+                  <th>Next Projected Run (PHT)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Palawan Morning Balita</strong></td>
+                  <td>BALITA_NGAYON</td>
+                  <td>Today, 06:00 AM</td>
+                  <td><span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">WAITING</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Eco-Alert Post</strong></td>
+                  <td>HIWAGA_KALIKASAN</td>
+                  <td>Today, 02:00 PM</td>
+                  <td><span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">WAITING</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      
+    </div>
+  </main>
+</div>
+
+<script>
+  /* ── PERSISTENCE & GLOBAL STATE ── */
+  const MOCK_PROFILES = [
+    { id: "p1", name: "Puerto Princesa Community", language: "tl", slug: "Taglish · Active", pillars: ["BALITA_NGAYON", "HIWAGA_KALIKASAN", "LUTONG_PALAWAN", "JOB_ALERT"] },
+    { id: "p2", name: "Palawan Eco Tourism", language: "en", slug: "English · Active", pillars: ["HIWAGA_KALIKASAN", "GOV_SCHEMES"] }
+  ];
+  
+  let activeProfile = MOCK_PROFILES[0];
+  let apiKeys = { gemini: "", groq: "" };
+  let voiceAssistantListening = false;
+  let recognitionInstance = null;
+  let videoPlayInterval = null;
+  let isVideoPlaying = false;
+  let videoPlayPercent = 0;
+
+  // Mock News Feeds
+  let mockArticles = [
+    { id: 1, source: "Palawan News", title: "Barangay San Jose, hinirang na pinakamalinis na komunidad sa Puerto Princesa para sa taong 2026", relevance: 9, fit: 8, safety: 10 },
+    { id: 2, source: "City Council RSS", title: "Bagong solar streetlight program sa kahabaan ng Rizal Avenue, sisimulan na ngayong buwan", relevance: 8, fit: 9, safety: 10 },
+    { id: 3, source: "DSWD Palawan", title: "Educational assistance para sa mga estudyante ng mangingisda, bukas na para sa application", relevance: 10, fit: 10, safety: 10 },
+    { id: 4, source: "Palawan Eco Feed", title: "Pagdami ng plastic waste sa tabing-dagat ng Barangay Bancao-Bancao, ikinababahala ng mga environmentalist", relevance: 9, fit: 7, safety: 9 }
+  ];
+
+  // Mock Video Scenes data
+  let activeVideoScenes = [
+    { idx: 1, text: "Kumusta mga ka-Palawan! May magandang balita tayo mula sa Barangay San Jose.", keywords: "clean community san jose palawan" },
+    { idx: 2, text: "Hinirang silang pinakamalinis na komunidad sa lungsod ng Puerto Princesa ngayong 2026.", keywords: "puerto princesa city awards cleanest community" },
+    { idx: 3, text: "Susi rito ang pagtutulungan ng bawat pamilya sa paghihiwalay ng basura at pagtatanim.", keywords: "family recycling plants cooperation green" },
+    { idx: 4, text: "Kaya naman magsilbi sana itong magandang halimbawa sa ating lahat na mahalin ang ating kalikasan.", keywords: "beautiful nature forests sustainability green" }
+  ];
+
+  let activeVideoCaption = "Sana lahat ng barangay ganito! Saludo po kami sa Barangay San Jose sa inyong sipag at pagmamahal sa kalikasan. 💚\n\n#PalawanNews #PuertoPrincesa #CleanAndGreen #Inspirasyon #CommunityGoals";
+
+  // System logs
+  let systemLogs = [
+    { time: "11:24:05", desc: "Orchestrator successfully loaded from Hostinger persistent container.", pillar: "SYSTEM", type: "info" },
+    { time: "10:30:00", desc: "Automated schedule completed successfully. posted to Instagram.", pillar: "BALITA_NGAYON", type: "success" },
+    { time: "09:00:15", desc: "Fact-Check gate passed for Article #104. Safety Index: 1.0", pillar: "GOV_SCHEMES", type: "success" }
+  ];
+
+  /* ── AUTHENTICATION ENGINE ── */
+  function switchAuthTab(tab) {
+    document.getElementById('auth-tab-signin').classList.remove('active');
+    document.getElementById('auth-tab-signup').classList.remove('active');
+    document.getElementById('auth-form-signin').style.display = 'none';
+    document.getElementById('auth-form-signup').style.display = 'none';
+    
+    if (tab === 'signin') {
+      document.getElementById('auth-tab-signin').classList.add('active');
+      document.getElementById('auth-form-signin').style.display = 'block';
+    } else {
+      document.getElementById('auth-tab-signup').classList.add('active');
+      document.getElementById('auth-form-signup').style.display = 'block';
+    }
+  }
+
+  function handleAuthSubmit(event, mode) {
+    event.preventDefault();
+    let name = "Palawan Creator Guest";
+    let email = "";
+    
+    if (mode === 'signin') {
+      email = document.getElementById('signin-email').value.trim();
+      name = email.split('@')[0];
+      name = name.charAt(0).toUpperCase() + name.slice(1);
+    } else {
+      name = document.getElementById('signup-name').value.trim() || "New Creator";
+      email = document.getElementById('signup-email').value.trim();
+    }
+    
+    localStorage.setItem('palawan_logged_in', 'true');
+    localStorage.setItem('palawan_username', name);
+    localStorage.setItem('palawan_email', email);
+    
+    document.getElementById('auth-portal-overlay').style.display = 'none';
+    
+    pushLog(`User ${name} logged in successfully.`, "SYSTEM", "success");
+    alert(`👋 Welcome, ${name}! You have successfully signed into Palawan Creator.`);
+  }
+
+  function bypassAuth() {
+    localStorage.setItem('palawan_logged_in', 'true');
+    localStorage.setItem('palawan_username', 'Guest Creator');
+    localStorage.setItem('palawan_email', 'guest@palawan.ph');
+    document.getElementById('auth-portal-overlay').style.display = 'none';
+    pushLog("Guest bypass triggered.", "SYSTEM", "info");
+  }
+
+  function handleLogOut() {
+    localStorage.removeItem('palawan_logged_in');
+    localStorage.removeItem('palawan_username');
+    localStorage.removeItem('palawan_email');
+    
+    // Clear sign up inputs
+    document.getElementById('signup-name').value = '';
+    document.getElementById('signup-email').value = '';
+    document.getElementById('signup-password').value = '';
+    
+    // Switch active tab back to sign in
+    switchAuthTab('signin');
+    
+    // Display auth portal overlay
+    document.getElementById('auth-portal-overlay').style.display = 'flex';
+    pushLog("User logged out.", "SYSTEM", "warning");
+  }
+
+  /* ── INITIALIZATION ── */
+  window.onload = function() {
+    // Check if user is logged in
+    const isLoggedIn = localStorage.getItem('palawan_logged_in') === 'true';
+    const authOverlay = document.getElementById('auth-portal-overlay');
+    if (isLoggedIn) {
+      authOverlay.style.display = 'none';
+    } else {
+      authOverlay.style.display = 'flex';
+    }
+
+    initNavigation();
+    loadPersistedKeys();
+    renderLogs();
+    renderNewsTable();
+    updateNarratorList();
+    renderAccounts();
+    updateNewsCardPreview();
+    
+    // Voice speech init
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      recognitionInstance = new SpeechRecognition();
+      recognitionInstance.continuous = false;
+      recognitionInstance.interimResults = false;
+      recognitionInstance.lang = 'fil-PH';
+      
+      recognitionInstance.onresult = function(e) {
+        const text = e.results[0][0].transcript;
+        document.getElementById('voice-chat-input').value = text;
+        stopVoiceRecognitionVisuals();
+        sendTextToVoiceAssistant();
+      };
+      
+      recognitionInstance.onerror = function() {
+        stopVoiceRecognitionVisuals();
+      };
+      
+      recognitionInstance.onend = function() {
+        stopVoiceRecognitionVisuals();
+      };
+    }
+  };
+
+  /* ── NAVIGATION ── */
+  function initNavigation() {
+    const navItems = document.querySelectorAll('.nav-item');
+    navItems.forEach(item => {
+      item.onclick = function() {
+        navItems.forEach(i => i.classList.remove('active'));
+        this.classList.add('active');
+        
+        const targetView = this.getAttribute('data-view');
+        switchView(targetView);
+      };
+    });
+  }
+
+  function switchView(viewId) {
+    const panels = document.querySelectorAll('.view-panel');
+    panels.forEach(p => p.classList.remove('active'));
+    
+    const targetPanel = document.getElementById(`view-${viewId}`);
+    if (targetPanel) {
+      targetPanel.classList.add('active');
+    }
+    
+    // Header title sync
+    const titleObj = {
+      dashboard: ["Dashboard", "Real-time content generation overview and performance indicators."],
+      news: ["News Engine", "Scans community RSS feeds, scores local relevance and prepares scripts."],
+      video: ["Video Studio", "AI-powered short-form video — topic to auto-composing layout."],
+      image: ["Image Studio", "Generate stunning background imagery or instant News Cards."],
+      voice: ["Voice Studio", "Interact naturally using the Filipino-Taglish Voice Assistant."],
+      accounts: ["Accounts", "Manage linked target social profiles and target persona profiles."],
+      niche: ["Niche Personas", "Personified figures that drive authentic script generations."],
+      "llm-keys": ["LLM & API Keys", "Configure LLM routing fallback chains and API credentials."],
+      automation: ["Automation Scheduler", "Set intervals and launch background automation workers."]
+    };
+    
+    if (titleObj[viewId]) {
+      document.getElementById('current-view-title').innerText = titleObj[viewId][0];
+      document.getElementById('current-view-desc').innerText = titleObj[viewId][1];
+    }
+  }
+
+  /* ── LOGGING ENGINE ── */
+  function renderLogs() {
+    const logBox = document.getElementById('dashboard-activity-log');
+    if (!logBox) return;
+    
+    logBox.innerHTML = '';
+    systemLogs.forEach(l => {
+      const logDiv = document.createElement('div');
+      logDiv.className = `log-item ${l.type}`;
+      logDiv.innerHTML = `
+        <span class="log-time">${l.time}</span>
+        <span class="log-desc">${l.desc}</span>
+        <span class="log-pillar">${l.pillar}</span>
+      `;
+      logBox.appendChild(logDiv);
+    });
+  }
+
+  function pushLog(desc, pillar, type) {
+    const now = new Date();
+    const timeStr = now.toTimeString().split(' ')[0];
+    systemLogs.unshift({ time: timeStr, desc, pillar, type });
+    if (systemLogs.length > 20) systemLogs.pop();
+    renderLogs();
+  }
+
+  /* ── PERSISTENCE (localStorage) ── */
+  function loadPersistedKeys() {
+    const gemini = localStorage.getItem('palawan_gemini_key') || "";
+    const groq = localStorage.getItem('palawan_groq_key') || "";
+    apiKeys = { gemini, groq };
+    
+    document.getElementById('key-gemini-input').value = gemini;
+    document.getElementById('key-groq-input').value = groq;
+  }
+
+  function saveApiKeys(showBanner = false) {
+    const gemini = document.getElementById('key-gemini-input').value.trim();
+    const groq = document.getElementById('key-groq-input').value.trim();
+    
+    localStorage.setItem('palawan_gemini_key', gemini);
+    localStorage.setItem('palawan_groq_key', groq);
+    apiKeys = { gemini, groq };
+    
+    if (showBanner) {
+      alert("✅ API Keys saved securely in browser localStorage!");
+      pushLog("API credentials updated in localStorage.", "SYSTEM", "warning");
+    }
+  }
+
+  /* ── PROFILE Target Manager ── */
+  function renderAccounts() {
+    const container = document.getElementById('accounts-list-container');
+    if (!container) return;
+    
+    container.innerHTML = '';
+    MOCK_PROFILES.forEach(p => {
+      const isSelected = activeProfile.id === p.id;
+      const card = document.createElement('div');
+      card.className = 'glass-card';
+      card.style.borderColor = isSelected ? 'var(--color-primary)' : 'var(--border-color)';
+      card.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
+          <div>
+            <h4 style="font-size: 15px; font-weight: bold; color: white;">${p.name}</h4>
+            <span style="font-size: 11px; color: var(--text-muted);">${p.slug}</span>
+          </div>
+          ${isSelected ? '<span class="brand-badge">ACTIVE</span>' : `<button class="btn btn-secondary" style="padding: 4px 10px; font-size: 11px;" onclick="switchProfile('${p.id}')">Select</button>`}
+        </div>
+        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Active Pillars: <strong>${p.pillars.join(', ')}</strong></p>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  function switchProfile(profileId) {
+    const target = MOCK_PROFILES.find(p => p.id === profileId);
+    if (target) {
+      activeProfile = target;
+      document.getElementById('selected-profile-name').innerText = target.name;
+      document.getElementById('selected-profile-slug').innerText = target.slug;
+      
+      // Update inputs matching the profile language tone
+      document.getElementById('video-lang-select').value = target.language;
+      updateNarratorList();
+      
+      renderAccounts();
+      pushLog(`Active target profile switched to ${target.name}.`, "SYSTEM", "info");
+    }
+  }
+
+  function addNewProfile() {
+    const name = document.getElementById('new-profile-name').value.trim();
+    const lang = document.getElementById('new-profile-lang').value;
+    const personas = document.getElementById('new-profile-personas').value.trim();
+    
+    if (!name) return alert("Please specify a profile name!");
+    
+    const newId = "p" + (MOCK_PROFILES.length + 1);
+    const newP = {
+      id: newId,
+      name,
+      language: lang,
+      slug: `${lang === 'tl' ? 'Taglish' : 'English'} · Active`,
+      pillars: personas.split(',').map(s => s.trim().toUpperCase())
+    };
+    
+    MOCK_PROFILES.push(newP);
+    renderAccounts();
+    
+    // Clear inputs
+    document.getElementById('new-profile-name').value = '';
+    pushLog(`Added new target profile profile target: ${name}`, "SYSTEM", "success");
+  }
+
+  /* ── NEWS ENGINE ACTIONS ── */
+  function renderNewsTable() {
+    const tableBody = document.getElementById('news-table-body');
+    if (!tableBody) return;
+    
+    tableBody.innerHTML = '';
+    mockArticles.forEach(a => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>
+          <div style="font-weight: 600; color: white; margin-bottom: 4px;">${a.title}</div>
+          <span style="font-size: 11px; color: var(--text-dark);">${a.source}</span>
+        </td>
+        <td>
+          <div style="display: flex; gap: 4px;">
+            <div class="score-badge score-high" title="Local Relevance">${a.relevance}</div>
+            <div class="score-badge score-high" title="Pillar Fit">${a.fit}</div>
+          </div>
+        </td>
+        <td>
+          <span class="brand-badge" style="background: rgba(16,185,129,0.1); color: var(--color-primary);">SECURE (${a.safety}/10)</span>
+        </td>
+        <td>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-primary" style="padding: 6px 12px; font-size: 11px;" onclick="promoteArticleToStudio(${a.id})">Promote</button>
+            <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 11px;" onclick="promoteToNewsCard(${a.id})">NewsCard</button>
+          </div>
+        </td>
+      `;
+      tableBody.appendChild(tr);
+    });
+  }
+
+  function refreshNewsFeed() {
+    pushLog("Re-scanning Puerto Princesa news feeds...", "NEWS", "info");
+    alert("🔄 RSS feed scanning active! Pulled 4 new items.");
+    pushLog("RSS Feed refresh success. 4 local headlines cached.", "NEWS", "success");
+  }
+
+  function promoteArticleToStudio(id) {
+    const article = mockArticles.find(a => a.id === id);
+    if (!article) return;
+    
+    switchView('video');
+    document.getElementById('video-topic-input').value = article.title;
+    pushLog(`Promoted headline: "${article.title}" to Video Studio.`, "STUDIO", "info");
+  }
+
+  function promoteToNewsCard(id) {
+    const article = mockArticles.find(a => a.id === id);
+    if (!article) return;
+    
+    switchView('image');
+    switchImageTab('newscard');
+    document.getElementById('newscard-headline-input').value = article.title.substring(0, 50) + "...";
+    updateNewsCardPreview();
+    pushLog(`Headline: "${article.title}" sent to News Card composer.`, "STUDIO", "info");
+  }
+
+  /* ── VIDEO STUDIO WIZARD ── */
+  function selectVideoPillar(pillar, elem) {
+    document.getElementById('video-pillar-input').value = pillar;
+    
+    const chips = elem.parentElement.querySelectorAll('.chip');
+    chips.forEach(c => c.classList.remove('active'));
+    elem.classList.add('active');
+  }
+
+  function setVideoTopicPrompt(promptText) {
+    document.getElementById('video-topic-input').value = promptText;
+  }
+
+  function updateNarratorList() {
+    const lang = document.getElementById('video-lang-select').value;
+    const voiceSelect = document.getElementById('video-voice-select');
+    
+    voiceSelect.innerHTML = '';
+    if (lang === 'tl') {
+      voiceSelect.innerHTML = `
+        <option value="fil-PH-BlessicaNeural">Blessica (Filipino, female)</option>
+        <option value="fil-PH-AngeloNeural">Angelo (Filipino, male)</option>
+      `;
+    } else {
+      voiceSelect.innerHTML = `
+        <option value="en-US-JennyNeural">Jenny (US English, female)</option>
+        <option value="en-US-GuyNeural">Guy (US English, male)</option>
+        <option value="en-PH-RosaNeural">Rosa (Philippine English, female)</option>
+      `;
+    }
+  }
+
+  function goToWizardStep(stepNum) {
+    // Hide all steps
+    const steps = document.querySelectorAll('.wizard-step');
+    steps.forEach(s => s.classList.remove('active'));
+    
+    document.getElementById(`wizard-step-${stepNum}`).classList.add('active');
+    
+    // Update step bar visual classes
+    for (let i = 1; i <= 4; i++) {
+      const node = document.getElementById(`step-node-${i}`);
+      node.classList.remove('active', 'done');
+      if (i < stepNum) {
+        node.classList.add('done');
+      } else if (i === stepNum) {
+        node.classList.add('active');
+      }
+    }
+    
+    const progressPercent = ((stepNum - 1) / 3) * 100;
+    document.getElementById('wizard-progress-bar').style.width = `${progressPercent}%`;
+    
+    // Trigger custom behaviors for specific steps
+    if (stepNum === 2) {
+      buildSceneDraftsEditor();
+    } else if (stepNum === 3) {
+      runSimulatedVideoCompilation();
+    } else if (stepNum === 4) {
+      prepareResultVideoPage();
+    }
+  }
+
+  function buildSceneDraftsEditor() {
+    const container = document.getElementById('scenes-editor-container');
+    container.innerHTML = '';
+    
+    activeVideoScenes.forEach((s, idx) => {
+      const div = document.createElement('div');
+      div.className = 'scene-editor-card';
+      div.innerHTML = `
+        <div class="scene-number">${s.idx}</div>
+        <div style="flex-grow: 1;">
+          <textarea class="input-field" rows="2" style="font-size: 13px;" oninput="updateSceneText(${idx}, this.value)">${s.text}</textarea>
+          <div style="font-size: 10px; color: var(--text-dark); margin-top: 4px;">Pexels Search keywords: <strong>${s.keywords}</strong></div>
+        </div>
+      `;
+      container.appendChild(div);
+    });
+    
+    document.getElementById('video-caption-textarea').value = activeVideoCaption;
+  }
+
+  function updateSceneText(idx, text) {
+    activeVideoScenes[idx].text = text;
+  }
+
+  function runSimulatedVideoCompilation() {
+    const renderBar = document.getElementById('render-progress-bar-fill');
+    const statusText = document.getElementById('render-current-status');
+    const consoleLogs = document.getElementById('render-log-console');
+    
+    renderBar.style.width = '0%';
+    consoleLogs.innerHTML = '';
+    
+    const steps = [
+      { p: 10, s: "Synthesizing narration scripts...", log: "Calling Edge-TTS voice engine (fil-PH-BlessicaNeural)..." },
+      { p: 25, s: "Pexels video match sequence active...", log: "Querying keywords for Scene 1: 'clean community san jose palawan'..." },
+      { p: 40, s: "Pexels clip exclude set matched...", log: "Cached clip excluded. Selected unique clip id #142852." },
+      { p: 55, s: "Burning word SRT subtitles...", log: "Applying word boundary timestamp events for subtitle overlays..." },
+      { p: 75, s: "Executing FFmpeg filter complex...", log: "Rendering frame concatenations portrait 1080x1920 (H264/AAC)..." },
+      { p: 90, s: "Finalizing video outputs...", log: "Running constitutional fact-check gate verifying TTS accuracy..." },
+      { p: 100, s: "Finished!", log: "Successful compilation. Saved locally to build artifacts." }
+    ];
+    
+    let currentIdx = 0;
+    
+    const interval = setInterval(() => {
+      if (currentIdx >= steps.length) {
+        clearInterval(interval);
+        setTimeout(() => {
+          goToWizardStep(4);
+        }, 800);
+        return;
+      }
+      
+      const step = steps[currentIdx];
+      renderBar.style.width = `${step.p}%`;
+      statusText.innerText = step.s;
+      
+      const logP = document.createElement('p');
+      logP.style.fontSize = '12px';
+      logP.style.fontFamily = 'monospace';
+      logP.style.color = '#34d399';
+      logP.style.marginBottom = '6px';
+      logP.innerText = `[${new Date().toLocaleTimeString()}] ${step.log}`;
+      consoleLogs.appendChild(logP);
+      consoleLogs.scrollTop = consoleLogs.scrollHeight;
+      
+      currentIdx++;
+    }, 1200);
+  }
+
+  function prepareResultVideoPage() {
+    document.getElementById('reel-finished-caption').innerText = document.getElementById('video-caption-textarea').value;
+    
+    // Set a cool tropical background to simulate the first scene of our video
+    const shim = document.getElementById('video-canvas-shim');
+    shim.style.backgroundImage = "url('https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800')";
+    
+    // Sync the caption text
+    document.getElementById('video-subtitle-overlay').innerText = activeVideoScenes[0].text;
+  }
+
+  function toggleSimulatedReelPlayback() {
+    const playBtn = document.getElementById('video-play-btn');
+    const shim = document.getElementById('video-canvas-shim');
+    const playProgress = document.getElementById('video-play-progress');
+    const timeIndicator = document.getElementById('video-time-indicator');
+    
+    const scenicImages = [
+      "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800", // Beach
+      "https://images.unsplash.com/photo-1506929562872-bb421503ef21?w=800", // Palm trees
+      "https://images.unsplash.com/photo-1544735716-392fe2489ffa?w=800", // Tropical bay
+      "https://images.unsplash.com/photo-1473116763269-25541579ffb7?w=800"  // Deep water
+    ];
+    
+    if (isVideoPlaying) {
+      clearInterval(videoPlayInterval);
+      isVideoPlaying = false;
+      playBtn.innerText = "▶";
+    } else {
+      isVideoPlaying = true;
+      playBtn.innerText = "⏸";
+      
+      videoPlayInterval = setInterval(() => {
+        videoPlayPercent += 2.5;
+        if (videoPlayPercent >= 100) {
+          videoPlayPercent = 0;
+          clearInterval(videoPlayInterval);
+          isVideoPlaying = false;
+          playBtn.innerText = "▶";
+          playProgress.style.width = '0%';
+          timeIndicator.innerText = "0:00";
+          return;
+        }
+        
+        playProgress.style.width = `${videoPlayPercent}%`;
+        
+        // Calculate seconds indicator
+        const totalDuration = 16; // 16 seconds mockup
+        const elapsedSecs = Math.floor((videoPlayPercent / 100) * totalDuration);
+        timeIndicator.innerText = `0:${elapsedSecs.toString().padStart(2, '0')}`;
+        
+        // Calculate scene switch
+        const sceneIndex = Math.min(3, Math.floor((videoPlayPercent / 100) * activeVideoScenes.length));
+        document.getElementById('video-subtitle-overlay').innerText = activeVideoScenes[sceneIndex].text;
+        shim.style.backgroundImage = `url('${scenicImages[sceneIndex]}')`;
+        
+      }, 400);
+    }
+  }
+
+  function simulateReelDownload() {
+    alert("💾 Video export downloaded successfully! File: 'palawan_reel_export_" + Date.now() + ".mp4' is saved in your local folder.");
+    pushLog("Downloaded Video portrait MP4 file.", "STUDIO", "success");
+  }
+
+  function simulateReelPublish() {
+    alert("📸 Auto-publishing to your Instagram Account API targets!\n\nReel Uploaded successfully. View Live ID #82479201.");
+    pushLog("Successfully published Reel directly to Instagram.", "INSTAGRAM", "success");
+  }
+
+  /* ── IMAGE STUDIO ACTIONS ── */
+  function switchImageTab(tabId) {
+    const tabs = document.querySelectorAll('.tab-btn');
+    tabs.forEach(t => t.classList.remove('active'));
+    document.getElementById(`tab-btn-${tabId}`).classList.add('active');
+    
+    const subPanels = document.querySelectorAll('.image-sub-panel');
+    subPanels.forEach(p => p.style.display = 'none');
+    document.getElementById(`image-sub-${tabId}`).style.display = 'block';
+  }
+
+  function updateNewsCardPreview() {
+    const pillar = document.getElementById('newscard-pillar-input').value;
+    const headline = document.getElementById('newscard-headline-input').value;
+    const b1 = document.getElementById('newscard-b1-input').value;
+    const b2 = document.getElementById('newscard-b2-input').value;
+    const b3 = document.getElementById('newscard-b3-input').value;
+    
+    document.getElementById('preview-card-pillar').innerText = pillar;
+    document.getElementById('preview-card-headline').innerText = headline;
+    
+    const bulletContainer = document.getElementById('preview-card-bullets');
+    bulletContainer.innerHTML = '';
+    
+    if (b1) bulletContainer.innerHTML += `<div class="composite-bullet">✔️ ${b1}</div>`;
+    if (b2) bulletContainer.innerHTML += `<div class="composite-bullet">✔️ ${b2}</div>`;
+    if (b3) bulletContainer.innerHTML += `<div class="composite-bullet">✔️ ${b3}</div>`;
+  }
+
+  function generateNewsCardComposer() {
+    const prompt = document.getElementById('newscard-bg-prompt').value;
+    const imgEl = document.getElementById('newscard-preview-img');
+    
+    // Call Pollinations directly using client-side image generation!
+    imgEl.src = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=800&height=800&nologo=true&seed=${Math.floor(Math.random()*1000)}`;
+    
+    pushLog("Initiated dynamic Pollinations composition client-side.", "IMAGE", "info");
+  }
+
+  function downloadNewsCard() {
+    alert("💾 News Card square post exported successfully!");
+    pushLog("Downloaded news card graphic.", "IMAGE", "success");
+  }
+
+  function simulateNewsCardPublish() {
+    alert("📸 Posting News Card graphic to Instagram Feed via Graph API...");
+    pushLog("Successfully published square News Card to Instagram Feed.", "INSTAGRAM", "success");
+  }
+
+  // AI Background generator
+  function setBgPromptText(text) {
+    document.getElementById('bg-generator-prompt').value = text;
+  }
+
+  function generateAiBackground() {
+    const prompt = document.getElementById('bg-generator-prompt').value.trim();
+    if (!prompt) return alert("Please type an image prompt first!");
+    
+    const resultContainer = document.getElementById('bg-gen-result-container');
+    const resultImg = document.getElementById('bg-gen-result-img');
+    
+    resultContainer.style.display = 'none';
+    pushLog("Contacting free Pollinations AI engine...", "IMAGE", "info");
+    
+    // Generate the image link
+    resultImg.src = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1080&height=1920&nologo=true&seed=${Math.floor(Math.random()*1000)}`;
+    
+    // Emulate a loader
+    setTimeout(() => {
+      resultContainer.style.display = 'block';
+      pushLog("Rendered portrait backdrop file successfully.", "IMAGE", "success");
+    }, 1500);
+  }
+
+  function downloadAiBackground() {
+    alert("💾 Background portrait illustration saved!");
+  }
+
+  /* ── VOICE CHATBOT ENGINE ── */
+  function sendTextToVoiceAssistant() {
+    const chatInput = document.getElementById('voice-chat-input');
+    const text = chatInput.value.trim();
+    if (!text) return;
+    
+    appendChatMessage(text, 'user');
+    chatInput.value = '';
+    
+    pushLog(`Voice assistant intent command input: "${text}"`, "VOICE", "info");
+    
+    // Trigger reply logic after small delay
+    setTimeout(() => {
+      const response = processVoiceIntentCommand(text);
+      appendChatMessage(response, 'assistant');
+      speakVoiceAssistantResponse(response);
+    }, 600);
+  }
+
+  function appendChatMessage(msg, sender) {
+    const logs = document.getElementById('voice-chatbot-logs');
+    const div = document.createElement('div');
+    div.className = `bubble ${sender}`;
+    div.innerHTML = msg;
+    logs.appendChild(div);
+    logs.scrollTop = logs.scrollHeight;
+  }
+
+  function processVoiceIntentCommand(text) {
+    const prompt = text.toLowerCase();
+    
+    if (prompt.includes('ulat') || prompt.includes('panahon') || prompt.includes('weather')) {
+      return "Magandang araw! Ang lagay ng panahon ngayon sa Puerto Princesa, Palawan ay maaraw na may bahagyang pag-ulan sa hapon. Perpekto ito para sa paggawa ng inyong content pillars.";
+    }
+    
+    if (prompt.includes('simulan') || prompt.includes('video') || prompt.includes('studio') || prompt.includes('gawa')) {
+      setTimeout(() => {
+        switchView('video');
+      }, 1500);
+      return "Sige po! Bubuksan ko ang Video Studio. Maghanda na tayo para sa inyong bagong script compilation.";
+    }
+    
+    if (prompt.includes('balita') || prompt.includes('news') || prompt.includes('basahin')) {
+      setTimeout(() => {
+        switchView('news');
+      }, 1500);
+      return "Nakuha ko po! Binubuksan ang News Headline dashboard para makapili kayo ng bagong ipo-promote.";
+    }
+    
+    if (prompt.includes('status') || prompt.includes('kumusta') || prompt.includes('hello')) {
+      return "Mabuhay! Ang ating local scheduler at automation settings ay tumatakbo nang maayos sa inyong Hostinger hosting plan. Handa akong tumulong sa inyo.";
+    }
+    
+    return `Naintindihan ko po ang iyong utos na: "${text}". Kasalukuyang ina-align ng system ang inyong automated personas para rito.`;
+  }
+
+  function speakVoiceAssistantResponse(text) {
+    if ('speechSynthesis' in window) {
+      // Clean tags out of text
+      const cleanText = text.replace(/<\/?[^>]+(>|$)/g, "");
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      
+      // Attempt to choose a beautiful Tagalog synthesis voice or standard US voice
+      const voices = window.speechSynthesis.getVoices();
+      const phVoice = voices.find(v => v.lang.includes('fil') || v.lang.includes('PH'));
+      if (phVoice) {
+        utterance.voice = phVoice;
+      }
+      
+      window.speechSynthesis.speak(utterance);
+    }
+  }
+
+  function toggleVoiceRecognition() {
+    if (!recognitionInstance) {
+      return alert("Sorry, speech recognition is not supported on this browser version. Please type in the chat box!");
+    }
+    
+    const btn = document.getElementById('voice-mic-btn');
+    if (voiceAssistantListening) {
+      recognitionInstance.stop();
+      stopVoiceRecognitionVisuals();
+    } else {
+      voiceAssistantListening = true;
+      btn.classList.add('listening');
+      recognitionInstance.start();
+    }
+  }
+
+  function stopVoiceRecognitionVisuals() {
+    voiceAssistantListening = false;
+    document.getElementById('voice-mic-btn').classList.remove('listening');
+  }
+
+  /* ── AUTOMATION CONTROLS ── */
+  function triggerImmediateAutomationRun() {
+    alert("🚀 Initiating immediate complete pipeline run! News scoring fact-check sequences loaded in thread pool. Check the dashboard logs shortly.");
+    pushLog("Manual trigger of scheduled run requested by user.", "SYSTEM", "warning");
+    
+    setTimeout(() => {
+      pushLog("Scoring RSS feed complete. High score promoted: Article ID #1.", "NEWS", "success");
+      pushLog("TTS edge speech audio compiled. Length: 15s.", "STUDIO", "success");
+      pushLog("Instagram Reel published successfully via graph API.", "INSTAGRAM", "success");
+      document.getElementById('stat-total-reels').innerText = "149";
+    }, 2000);
+  }
+
+  let schedulerActive = true;
+  function toggleSchedulerState() {
+    const btn = document.getElementById('scheduler-toggle-btn');
+    if (schedulerActive) {
+      schedulerActive = false;
+      btn.innerText = "Resume Automated Scheduler";
+      btn.className = "btn btn-primary";
+      pushLog("APScheduler paused.", "SYSTEM", "warning");
+    } else {
+      schedulerActive = true;
+      btn.innerText = "Pause Automated Scheduler";
+      btn.className = "btn btn-secondary";
+      pushLog("APScheduler resumed.", "SYSTEM", "success");
+    }
+  }
+</script>
+
+</body>
+</html>

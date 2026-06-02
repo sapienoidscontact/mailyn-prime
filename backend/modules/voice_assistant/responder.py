@@ -17,7 +17,7 @@ async def _edge_tts_audio(text: str, voice: str) -> bytes:
 
 
 async def _edge_tts_with_timestamps(text: str, voice: str) -> tuple[bytes, list[dict]]:
-    communicate = edge_tts.Communicate(text.strip(), voice)
+    communicate = edge_tts.Communicate(text.strip(), voice, boundary="WordBoundary")
     audio_chunks: list[bytes] = []
     timestamps:   list[dict]  = []
     async for event in communicate.stream():
@@ -36,18 +36,25 @@ async def _edge_tts_with_timestamps(text: str, voice: str) -> tuple[bytes, list[
     return b"".join(audio_chunks), timestamps
 
 
-def _gtts_sync(text: str) -> bytes:
+def _voice_to_gtts_lang(voice: str) -> str:
+    """Map an edge-tts voice name to the closest gTTS language code."""
+    prefix = voice.split("-")[0].lower() if voice else "en"
+    return {"fil": "tl", "en": "en", "es": "es", "id": "id", "tl": "tl"}.get(prefix, "en")
+
+
+def _gtts_sync(text: str, lang: str = "en") -> bytes:
     """Synchronous Google TTS — call via run_in_executor to avoid blocking."""
     from gtts import gTTS
     buf = io.BytesIO()
-    gTTS(text=text, lang="tl").write_to_fp(buf)
+    gTTS(text=text, lang=lang).write_to_fp(buf)
     return buf.getvalue()
 
 
-async def _gtts_fallback(text: str) -> bytes:
-    """Google TTS fallback — works reliably from Docker/cloud IPs."""
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _gtts_sync, text)
+async def _gtts_fallback(text: str, voice: str = "en-US-JennyNeural") -> bytes:
+    """Google TTS fallback — language derived from the requested edge-tts voice."""
+    lang = _voice_to_gtts_lang(voice)
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, _gtts_sync, text, lang)
 
 
 async def text_to_audio(text: str, voice: str = TTS_VOICE) -> bytes:
@@ -56,15 +63,15 @@ async def text_to_audio(text: str, voice: str = TTS_VOICE) -> bytes:
     try:
         audio = await _edge_tts_audio(text.strip(), voice)
         if audio:
-            logger.debug("tts(edge) chars=%d bytes=%d", len(text), len(audio))
+            logger.debug("tts(edge) voice=%s chars=%d bytes=%d", voice, len(text), len(audio))
             return audio
-        logger.warning("edge-tts returned empty audio, trying gTTS fallback")
+        logger.warning("edge-tts returned empty audio for voice=%s, trying gTTS fallback", voice)
     except Exception as exc:
-        logger.warning("edge-tts failed (%s), trying gTTS fallback", exc)
+        logger.warning("edge-tts failed voice=%s (%s), trying gTTS fallback", voice, exc)
 
     try:
-        audio = await _gtts_fallback(text.strip())
-        logger.info("tts(gtts-fallback) chars=%d bytes=%d", len(text), len(audio))
+        audio = await _gtts_fallback(text.strip(), voice)
+        logger.info("tts(gtts-fallback) voice=%s lang=%s chars=%d bytes=%d", voice, _voice_to_gtts_lang(voice), len(text), len(audio))
         return audio
     except Exception as exc:
         logger.error("gtts fallback also failed: %s", exc)
@@ -95,8 +102,8 @@ async def text_to_audio_with_timestamps(
         logger.warning("edge-tts failed (%s), trying gTTS fallback", exc)
 
     try:
-        audio = await _gtts_fallback(text.strip())
-        logger.info("tts+ts(gtts-fallback) chars=%d bytes=%d (no timestamps)", len(text), len(audio))
+        audio = await _gtts_fallback(text.strip(), voice)
+        logger.info("tts+ts(gtts-fallback) voice=%s lang=%s chars=%d bytes=%d (no timestamps)", voice, _voice_to_gtts_lang(voice), len(text), len(audio))
         return audio, []
     except Exception as exc:
         logger.error("gtts fallback also failed: %s", exc)

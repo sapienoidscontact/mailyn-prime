@@ -2,24 +2,10 @@ import asyncio
 import logging
 import os
 import re
-import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-_ffmpeg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ffmpeg_asm")
-import shutil as _shutil
-_PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
-_FFMPEG_BIN = _shutil.which("ffmpeg") or str(_PROJECT_ROOT / "ffmpeg.exe")
-
-
-async def _run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
-    resolved = [_FFMPEG_BIN if c == "ffmpeg" else c for c in cmd]
-    loop = asyncio.get_event_loop()
-    def _sync():
-        r = subprocess.run(resolved, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return r.returncode, r.stderr
-    return await loop.run_in_executor(_ffmpeg_pool, _sync)
+from backend.modules.video.ffmpeg_runner import run_ffmpeg as _run_ffmpeg
 
 from backend.config import MEDIA_DIR
 
@@ -85,12 +71,19 @@ async def assemble(
     # ── build FFmpeg command ──────────────────────────────────────────────────
     cmd: list[str]
 
-    subtitle_filter = (
-        f",subtitles='{str(srt_path).replace(chr(92), '/')}'"
-        ":force_style='FontSize=36,FontName=Arial,PrimaryColour=&H00FFFFFF,"
-        "OutlineColour=&H00000000,Outline=2,Alignment=2'"
-        if srt_path else ""
-    )
+    # Windows paths: convert backslashes to forward-slashes AND escape spaces/colons
+    # so FFmpeg's filter parser does not split the path mid-token.
+    def _srt_filter(p: Path) -> str:
+        posix = p.as_posix()
+        # Escape characters that FFmpeg's filtergraph parser treats as delimiters
+        escaped = posix.replace("\\", "/").replace(":", "\\:").replace(" ", "\\ ")
+        return (
+            f",subtitles='{escaped}'"
+            ":force_style='FontSize=36,FontName=Arial,PrimaryColour=&H00FFFFFF,"
+            "OutlineColour=&H00000000,Outline=2,Alignment=2'"
+        )
+
+    subtitle_filter = _srt_filter(srt_path) if srt_path else ""
 
     if clip_path and clip_path.exists():
         # Loop stock clip for audio duration
@@ -158,6 +151,13 @@ async def assemble(
     size = out_path.stat().st_size if out_path.exists() else 0
     if size < 10_240:
         raise RuntimeError(f"Output file too small ({size} bytes) — FFmpeg may have failed silently")
+
+    # Clean up the SRT temp file — the subtitles are now burned into the video
+    if srt_path and srt_path.exists():
+        try:
+            srt_path.unlink()
+        except Exception:
+            pass  # non-fatal; OS will clean it up eventually
 
     logger.info("video assembled %s (%d bytes)", out_path.name, size)
     return out_path

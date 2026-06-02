@@ -169,3 +169,61 @@ async def test_raw_prompt(req: RawPromptRequest):
         return {"result": result}
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+class ProviderOrderRequest(BaseModel):
+    order: list[str]
+
+
+@router.get("/providers")
+async def get_providers():
+    """Return all providers, their current order, and which have API keys configured."""
+    from backend.modules.api_keys.vault import get_key
+    current = llm_router.get_current_order()
+    all_p   = llm_router.get_provider_names()
+    statuses = {}
+    for name in all_p:
+        if name == "pollinations":
+            statuses[name] = {"has_key": True, "note": "Free — no key needed"}
+        elif name == "groq":
+            key = await get_key("groq")
+            statuses[name] = {"has_key": bool(key), "note": "Free 14,400 req/day — console.groq.com"}
+        elif name == "openrouter":
+            key = await get_key("openrouter")
+            statuses[name] = {"has_key": bool(key), "note": "Free models available — openrouter.ai"}
+        elif name == "gemini":
+            key = await get_key("gemini")
+            statuses[name] = {"has_key": bool(key), "note": "Free tier — aistudio.google.com"}
+    return {"order": current, "providers": statuses}
+
+
+@router.post("/providers/order")
+async def set_provider_order(req: ProviderOrderRequest):
+    """Update the LLM provider priority order."""
+    valid = llm_router.get_provider_names()
+    bad   = [p for p in req.order if p not in valid]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Unknown providers: {bad}")
+    llm_router.set_order(req.order)
+    return {"order": llm_router.get_current_order()}
+
+
+@router.post("/providers/test/{provider}")
+async def test_provider(provider: str):
+    """Test a single LLM provider with a simple prompt."""
+    all_providers = llm_router.get_provider_names()
+    if provider not in all_providers:
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider}")
+    from backend.modules.llm import groq, openrouter, gemini, pollinations
+    fn_map = {
+        "groq": groq.generate,
+        "openrouter": openrouter.generate,
+        "gemini": gemini.generate,
+        "pollinations": pollinations.generate,
+    }
+    fn = fn_map[provider]
+    try:
+        result = await fn("You are a helpful assistant.", "Say: working")
+        return {"provider": provider, "status": "ok", "response": result[:200]}
+    except Exception as exc:
+        return {"provider": provider, "status": "fail", "error": str(exc)}

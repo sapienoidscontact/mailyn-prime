@@ -3,7 +3,9 @@ from pydantic import BaseModel
 
 from backend.database import get_connection
 from backend.modules.automation import orchestrator
+from backend.modules.automation.realtime_monitor import monitor_status
 from backend.modules.automation.recovery import get_missed_posts
+from backend.modules.automation.topic_engine import pool_status, refresh_all, refresh_pillar
 
 router = APIRouter(prefix="/api/automation", tags=["automation"])
 
@@ -15,8 +17,9 @@ class StartRequest(BaseModel):
 
 
 class RunNowRequest(BaseModel):
-    pillar: str | None = None
-    topic:  str | None = None
+    pillar:     str | None = None
+    topic:      str | None = None
+    account_id: int        = 1
 
 
 # ── Scheduler control ─────────────────────────────────────────────────────────
@@ -27,30 +30,30 @@ def get_status():
 
 
 @router.post("/start")
-def start_automation(body: StartRequest):
+async def start_automation(body: StartRequest):
     if body.interval_min < 30:
         raise HTTPException(status_code=400, detail="interval_min must be >= 30")
     return orchestrator.start(interval_min=body.interval_min)
 
 
 @router.post("/pause")
-def pause_automation():
+async def pause_automation():
     return orchestrator.pause()
 
 
 @router.post("/resume")
-def resume_automation():
+async def resume_automation():
     return orchestrator.resume()
 
 
 @router.post("/stop")
-def stop_automation():
+async def stop_automation():
     return orchestrator.stop()
 
 
 @router.post("/run-now")
 async def run_now(body: RunNowRequest):
-    return await orchestrator.run_now(pillar=body.pillar, topic=body.topic)
+    return await orchestrator.run_now(pillar=body.pillar, topic=body.topic, account_id=body.account_id)
 
 
 # ── History and recovery ──────────────────────────────────────────────────────
@@ -112,3 +115,41 @@ def get_tasks(
 def get_schedule():
     """Health-check alias for /status."""
     return orchestrator.status()
+
+
+# ── Topic pool ────────────────────────────────────────────────────────────────
+
+@router.get("/topics/pool")
+def get_topic_pool():
+    """Return queued/used counts per pillar."""
+    return {"pool": pool_status()}
+
+
+@router.post("/topics/refresh")
+async def trigger_topic_refresh(pillar: str | None = None, force: bool = False):
+    """Refresh topic pool for one or all pillars."""
+    if pillar:
+        result = await refresh_pillar(pillar, force=force)
+        return {"results": [result]}
+    results = await refresh_all(force=force)
+    return {"results": results}
+
+
+# ── Realtime monitor ──────────────────────────────────────────────────────────
+
+@router.get("/monitor/status")
+def get_monitor_status():
+    return monitor_status()
+
+
+@router.get("/breaking-news")
+def get_breaking_news(limit: int = Query(default=20, le=100)):
+    """Return recent breaking news alerts that were auto-processed."""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT headline, pillar, detected_at, task_id "
+        "FROM breaking_news_log ORDER BY detected_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    conn.close()
+    return {"breaking_news": [dict(r) for r in rows]}

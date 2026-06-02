@@ -15,24 +15,17 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
-import subprocess
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import AsyncGenerator
 
 import httpx
 
-# Thread pool for FFmpeg — asyncio.create_subprocess_exec fails on Windows SelectorEventLoop
-_ffmpeg_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ffmpeg")
+from backend.modules.video.ffmpeg_runner import run_ffmpeg as _run_ffmpeg  # shared pool, max_workers=1
 
-# Resolve ffmpeg binary: use bundled exe if not on system PATH
-import shutil as _shutil
-_PROJECT_ROOT = Path(__file__).parent.parent.parent.parent  # palawan-creator/
-_FFMPEG_BIN = _shutil.which("ffmpeg") or str(_PROJECT_ROOT / "ffmpeg.exe")
-
-from backend.config import MEDIA_DIR, PILLARS, PILLAR_CHARACTERS, TTS_VOICE
+from backend.config import MEDIA_DIR
 from backend.modules.llm import router as llm_router
 from backend.modules.api_keys.vault import get_key
 from backend.modules.voice_assistant.responder import text_to_audio_with_timestamps
@@ -54,16 +47,6 @@ _EFFECTS = [
     "scale=1280:2276,crop=1080:1920:x='(1280-1080)/2':y='(2276-1920)*t/{d}',setsar=1",
 ]
 
-_BASE_PROMPTS = {
-    "BALITA_NGAYON":     "Filipino community news, Puerto Princesa Palawan, warm golden morning",
-    "JOB_ALERT":         "Filipino professionals hopeful job interview, modern office Palawan",
-    "OFW_PAMILYA":       "OFW family reunion Philippines airport, emotional warm embrace",
-    "LUTONG_PALAWAN":    "Traditional Palawan Filipino food colorful tropical, rustic wooden table",
-    "HIWAGA_KALIKASAN":  "Mystical Palawan underground river cave bioluminescent, ethereal blue green",
-    "KALIKASAN_PALAWAN": "Palawan pristine turquoise beach El Nido, crystal clear tropical paradise",
-    "GOV_SCHEMES":       "Philippine barangay community gathering, helpful government workers warm",
-}
-
 _IMG_SUFFIXES = [
     ", cinematic wide shot, golden hour, photorealistic",
     ", aerial drone view, vibrant saturated colors",
@@ -77,92 +60,143 @@ _IMG_SUFFIXES = [
 # ── LLM prompts ───────────────────────────────────────────────────────────────
 
 _TOPICS_SYSTEM = """\
-You are a Filipino content strategist for Instagram Reels.
+You are a viral content strategist for short-form video (Instagram Reels, TikTok).
 
-You will be given REAL, freshly-fetched news headlines about the content pillar.
-Your job: transform those headlines into {count} viral, scroll-stopping Reel topic ideas
-that Filipino audiences will want to click on RIGHT NOW.
+Given a content category and optional news context, generate {count} engaging video topic ideas.
 
 Requirements:
-- Base topics directly on the provided headlines — keep them factual and timely
-- Phrase like a viral hook, not a news headline (conversational, suspenseful, or surprising)
-- Specific enough to fill a 60-second video
-- Never political, never name politicians or officials
-- Taglish or plain English — sound natural when spoken aloud
-- Do NOT invent facts not in the headlines
+- Phrased as a hook, not a headline — conversational, surprising, or curiosity-driven
+- Specific enough to fill the requested video length
+- Grounded in provided news headlines if available; otherwise trend-based or evergreen
+- Avoid political controversy and naming specific public officials
+- Sound natural when spoken aloud by a voice-over
 
 Return ONLY a JSON array of exactly {count} short topic strings (5–15 words each).
 No explanation, no preamble. Pure JSON array only.
 """
 
-_STUDIO_SCRIPT_SYSTEM = """\
-You are a Filipino social media script writer for Palawan Creator.
 
-You will be given REAL recent news headlines. Write a 6-scene video script grounded in
-those actual events — not made-up content.
+def _calc_scenes(target_secs: int) -> tuple[int, int]:
+    """Return (scene_count, words_per_scene) scaled to the requested video duration.
 
-Each scene: 2 short conversational Taglish sentences (25–40 words).
-Total: ~180–240 words across all 6 scenes.
+    Scene duration scales with total length so the LLM produces longer scenes
+    for longer videos rather than generating an impractical number of short ones.
 
-PILLAR VOICES:
-BALITA_NGAYON → Manong Ronnie: calm, trusted news anchor tone
-JOB_ALERT → Ate Cita: encouraging, practical HR friend
-OFW_PAMILYA → Kuya Jun: warm, nostalgic returning OFW
-LUTONG_PALAWAN → Nanay Mely: proud Palaweña cook, sensory-rich
-HIWAGA_KALIKASAN → Guro Dante: science teacher, wonder-driven
-KALIKASAN_PALAWAN → Ate Issa: passionate environmental defender
-GOV_SCHEMES → Manang Nena: helpful, step-by-step practical guide
+    Word count formula rationale:
+    - TTS speaks at ~3.5 wps (edge-tts is faster than the 2.5 wps estimate)
+    - LLMs write ~65-70% of the requested word count in practice
+    - So: target_words = scene_dur * 3.5 / 0.68 ≈ scene_dur * 5.1
+    - Cap at 500 to avoid absurdly long per-scene prompts
+    """
+    s = max(15, target_secs)
+    # Scene duration: starts at 10 s, grows by 5 s per 2 minutes of total length (cap 90 s)
+    scene_dur = max(10, min(90, 10 + (s // 120) * 5))
+    scene_count = max(3, min(60, round(s / scene_dur)))
+    # Ask for enough words that even at ~70% LLM compliance the TTS fills the target duration
+    words_per_scene = max(40, min(500, round(scene_dur * 5.1)))
+    return scene_count, words_per_scene
 
-ABSOLUTE RULES:
-- Base script on the provided news headlines — keep facts accurate
-- Never name any living politician, official, or candidate
-- Taglish: Filipino grammar + English nouns mixed naturally
-- All text must sound natural when read aloud by TTS
-- keywords per scene: English only (for stock video search)
 
-HASHTAGS RULES:
-- Mix of: 3-4 mega viral tags (reels, fyp, viral, trending), 8-10 niche Filipino community
-  tags, 5-6 topic-specific tags relevant to the actual news, 2-3 location tags
-- Reflect the ACTUAL topic — not generic filler
-- CamelCase or lowercase as used on Instagram — no spaces, no #
+def _build_script_system(scene_count: int, words_per_scene: int, total_secs: int) -> str:
+    hrs, rem = divmod(total_secs, 3600)
+    mins, secs = divmod(rem, 60)
+    if hrs:
+        dur_str = f"~{hrs}h{mins}m" if mins else f"~{hrs}h"
+    elif mins:
+        dur_str = f"~{mins}m{secs}s" if secs else f"~{mins}m"
+    else:
+        dur_str = f"~{secs}s"
 
-Return ONLY this JSON, no fences, no explanation:
-{
-  "pillar": "PILLAR_NAME",
-  "character_used": "character name",
-  "scenes": [
-    {"idx": 0, "text": "Taglish scene text", "keywords": ["english keyword1", "english keyword2"]},
-    {"idx": 1, "text": "...", "keywords": ["...", "..."]},
-    {"idx": 2, "text": "...", "keywords": ["...", "..."]},
-    {"idx": 3, "text": "...", "keywords": ["...", "..."]},
-    {"idx": 4, "text": "...", "keywords": ["...", "..."]},
-    {"idx": 5, "text": "...", "keywords": ["...", "..."]}
-  ],
-  "caption": "Full Taglish Instagram caption: viral hook based on the actual news + body + strong CTA. 100-150 words.",
-  "hashtags": ["reels", "viral", "fyp", "pilipino", "Palawan", "Philippines", "tag7", "tag8", "tag9", "tag10", "tag11", "tag12", "tag13", "tag14", "tag15", "tag16", "tag17", "tag18", "tag19", "tag20"]
-}
-hashtags: exactly 20-25 tags, NO # prefix.
+    last_idx = scene_count - 1
+    # Minimum enforced word count per scene (80% of target as hard floor)
+    min_words = max(40, round(words_per_scene * 0.80))
+    # Estimated seconds per scene at the target word count (TTS ~3.5 wps)
+    est_secs = round(words_per_scene / 3.5)
+
+    return f"""\
+You are a viral short-form video HOST writing your own script for Instagram Reels and TikTok.
+You are speaking DIRECTLY to the viewer in real time - this is a live conversation, not a narration.
+
+TARGET: {dur_str} total video - write EXACTLY {scene_count} scenes.
+Each scene = {words_per_scene}+ words of host dialogue (~{est_secs}s of spoken audio at normal pace).
+
+--- CONVERSATIONAL STYLE (MANDATORY) ---
+- Scene 0 MUST open with a hook: bold claim, surprising fact, direct question, or cliffhanger.
+  Examples: "Nobody tells you this, but..." / "Stop scrolling - this is actually important." /
+            "Here's the thing about [topic] that changed everything for me..."
+- Address the viewer as YOU / YOUR throughout every scene - second person always.
+  YES: "Here's what you need to do right now." / "If you're dealing with this, listen up."
+  NO:  "People often wonder about this topic." / "Today we will explore..." / "In this video..."
+- Write like you're talking to a friend, not presenting a report. Use contractions, pauses,
+  emphasis: "And honestly? It works." / "But here's the twist..." / "Wait, it gets better."
+- Sentences should be short and punchy. Vary rhythm. Use ellipses (...) for natural speech pacing.
+- Be opinionated and energetic. The host has a point of view. The host cares about this topic.
+- Close with an action or payoff - a tip, a challenge for the viewer, a revelation, a CTA.
+
+--- KEYWORD RULES ---
+Keywords are used to search Pexels stock video. Use SHORT (1-3 word) phrases that:
+  1. Are DIFFERENT for every scene - variety is critical
+  2. Relate to the topic and scene content
+  3. Are common enough that Pexels has many clips for them
+
+GOOD keyword examples for "AI jobs 2025":
+  ["artificial intelligence", "programmer coding", "data analysis"]
+  ["machine learning", "tech startup", "software developer"]
+  ["job interview", "technology office", "computer screen"]
+  ["remote work", "data visualization", "coding bootcamp"]
+
+GOOD keyword examples for "climate change":
+  ["solar panels", "wind turbines", "electric vehicle"]
+  ["wildfire smoke", "melting glacier", "green energy"]
+
+BAD (avoid - no Pexels results or returns random unrelated clips):
+  ["programmer using AI coding tool to debug neural network"] - too long, no results
+  ["lifestyle", "trending", "content", "viral"] - returns anything
+
+Use 3 keywords per scene, each 1-3 words, DIFFERENT from other scenes.
+
+--- HASHTAGS ---
+20-25 tags, no # prefix, mix viral + niche + topic-specific.
+
+--- OUTPUT FORMAT ---
+Return a single JSON object with exactly these fields:
+  "pillar"         - string: the content category label
+  "character_used" - string: always "Host"
+  "scenes"         - array of EXACTLY {scene_count} objects (idx 0 through {last_idx}), each:
+                       {{"idx": integer, "text": string (MINIMUM {min_words} words), "keywords": [3-4 visual strings]}}
+  "caption"        - string: Instagram caption 100-150 words with hook + body + CTA
+  "hashtags"       - array of 20-25 strings, no # prefix
+
+Write ALL {scene_count} scenes. Do not stop early.
+If topic content runs out, add: viewer tips, common mistakes, a challenge, deeper context, or CTA scenes.
+CRITICAL: every scene "text" must be at least {min_words} words - count carefully before writing.
+Return ONLY the raw JSON - no markdown fences (no ```), no preamble, no explanation.
 """
 
 
 # ── Topic suggestion ──────────────────────────────────────────────────────────
 
-async def suggest_topics(pillar: str, count: int = 5) -> list[str]:
+async def suggest_topics(pillar: str, count: int = 5, account: dict | None = None) -> list[str]:
     from backend.modules.news.aggregator import fetch_for_pillar
     headlines = await fetch_for_pillar(pillar, max_results=10)
 
     system = _TOPICS_SYSTEM.replace("{count}", str(count))
+
+    # Inject account niche context into topic suggestions
+    if account and account.get("niche"):
+        system += f"\n\nACCOUNT NICHE: {account['niche']}\nTailor topics to this niche."
+
     if headlines:
         news_block = "\n".join(f"• {h}" for h in headlines)
         user_prompt = (
-            f"PILLAR: {pillar}\n\n"
-            f"Today's real news headlines for this pillar:\n{news_block}\n\n"
-            f"Transform these into {count} viral Filipino Reel topic ideas. JSON array only."
+            f"CATEGORY: {pillar}\n\n"
+            f"Recent news headlines:\n{news_block}\n\n"
+            f"Generate {count} viral short-form video topic ideas. JSON array only."
         )
     else:
         user_prompt = (
-            f"PILLAR: {pillar}\n"
-            f"Suggest {count} timely, viral topics for Filipino Instagram Reels. JSON array only."
+            f"CATEGORY: {pillar}\n"
+            f"Generate {count} viral, engaging video topics for this category. JSON array only."
         )
 
     try:
@@ -171,11 +205,8 @@ async def suggest_topics(pillar: str, count: int = 5) -> list[str]:
         )
         if used_template:
             return _default_topics(pillar, count)
-        raw = raw.strip()
-        if raw.startswith("```"):
-            raw = "\n".join(raw.split("\n")[1:])
-            if raw.endswith("```"):
-                raw = raw[:-3].strip()
+        from backend.utils import strip_fences as _strip_fences
+        raw = _strip_fences(raw.strip())
         topics = json.loads(raw)
         if isinstance(topics, list) and topics:
             return [str(t) for t in topics[:count]]
@@ -185,198 +216,515 @@ async def suggest_topics(pillar: str, count: int = 5) -> list[str]:
 
 
 def _default_topics(pillar: str, count: int) -> list[str]:
-    defaults = {
-        "BALITA_NGAYON":     ["Ano ang pinakabagong balita sa Palawan ngayon?",
-                               "Breaking: Mabigat na nangyayari sa Puerto Princesa",
-                               "Dapat malaman ng bawat Palaweño ngayong linggo",
-                               "Viral news sa Palawan — totoo ba ito?",
-                               "Community update na maraming hindi pa nakakaalam"],
-        "JOB_ALERT":         ["Hiring alert: mga trabaho sa Palawan ngayong buwan",
-                               "Libre na TESDA courses — mag-apply na ngayon",
-                               "Work from home jobs para sa mga Palaweño",
-                               "In-demand skills na hanap ng mga employer ngayon",
-                               "Gaano kalaki ang sweldo sa mga bagong bukás na trabaho?"],
-        "OFW_PAMILYA":       ["Paano mag-remit ng mas mura — tips para sa OFW",
-                               "OWWA benefits na maraming OFW hindi alam",
-                               "Kwento ng pagbabalik — emosyonal na homecoming",
-                               "Paano panatilihin ang relasyon ng pamilya kahit malayo",
-                               "Mga scam na dapat bantayan ng bagong OFW"],
-        "LUTONG_PALAWAN":    ["Ang pinaka-viral na ulam sa Palawan ngayon",
-                               "Paano magluto ng authentic tamilok — step by step",
-                               "Secret ingredient ng mga Palaweño sa kanilang luto",
-                               "Budget-friendly seafood recipe mula sa Palawan",
-                               "Kinilaw na local — ang tamang paraan ng pagluto"],
-        "HIWAGA_KALIKASAN":  ["Bakit lagi kang mapapaisip sa agham ng Palawan",
-                               "Ang bioluminescence — paliwanag ng isang guro",
-                               "Mga hayop sa Palawan na bihirang makita kahit saan",
-                               "Paano nabuo ang Underground River — agham at hiwaga",
-                               "Ang natatanging ecosystem ng Palawan — viral facts"],
-        "KALIKASAN_PALAWAN": ["Coral reef ng Palawan — bakit ito nanganganib ngayon",
-                               "Plastic pollution sa ating dagat — gaano na kalala?",
-                               "Mga endangered species na tanging sa Palawan makikita",
-                               "Paano tayo makakatulong sa kalikasan — praktikal na tips",
-                               "Ang mangrove forests ng Palawan at bakit mahalaga ito"],
-        "GOV_SCHEMES":       ["Mga libreng benepisyo na pwede mong i-claim ngayon",
-                               "Paano mag-avail ng Philhealth nang walang abala",
-                               "CHED scholarship — bukas na ang application ngayon",
-                               "SSS maternity at paternity benefit — kumpleto na gabay",
-                               "Libreng livelihood training mula sa gobyerno — kumuha na"],
-    }
-    options = defaults.get(pillar, ["Trending topic sa Palawan ngayon"] * count)
-    return (options * ((count // len(options)) + 1))[:count]
+    category = pillar.replace("_", " ").title()
+    generic = [
+        f"The biggest trend in {category} right now",
+        f"What you need to know about {category} this week",
+        f"Why everyone is talking about {category}",
+        f"{category} explained in under 60 seconds",
+        f"The truth about {category} that most people miss",
+        f"How {category} is changing everything",
+        f"Top mistakes people make with {category}",
+        f"Quick tips on {category} that actually work",
+    ]
+    return generic[:count]
 
 
 # ── Script generation ─────────────────────────────────────────────────────────
 
-async def generate_studio_script(pillar: str, topic: str) -> dict:
+def _tolerant_json(raw: str) -> dict:
+    """Parse LLM JSON output, repairing two common failure modes:
+
+    1. Literal control characters inside strings (json.loads raises 'Invalid control character').
+       Fix: walk char-by-char and escape them.
+
+    2. Truncated output (LLM hit its token limit mid-response, json.loads raises 'Unterminated
+       string' or 'Expecting value').
+       Fix: extract whatever complete scene objects appear before the cut-off point so the
+       caller can pad up to the target count.
+    """
+    def _escape_controls(s: str) -> str:
+        chars: list[str] = []
+        in_str = False
+        escaped = False
+        for ch in s:
+            if escaped:
+                chars.append(ch); escaped = False; continue
+            if ch == "\\" and in_str:
+                chars.append(ch); escaped = True; continue
+            if ch == '"':
+                in_str = not in_str; chars.append(ch); continue
+            if in_str and ord(ch) < 0x20:
+                chars.append({"\n": "\\n", "\r": "\\r", "\t": "\\t"}.get(ch, " "))
+            else:
+                chars.append(ch)
+        return "".join(chars)
+
+    # Pass 1: straight parse
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+
+    # Pass 2: repair literal control characters then try again
+    repaired = _escape_controls(raw)
+    try:
+        return json.loads(repaired)
+    except json.JSONDecodeError:
+        pass
+
+    # Pass 3: truncated output — extract as many complete scene objects as possible.
+    # Build a synthetic dict from whatever the LLM managed to write.
+    scenes: list[dict] = []
+    for m in re.finditer(r'\{\s*"idx"\s*:\s*(\d+).*?"keywords"\s*:\s*\[[^\]]*\]\s*\}', repaired, re.DOTALL):
+        try:
+            obj = json.loads(_escape_controls(m.group(0)))
+            if isinstance(obj, dict) and "text" in obj and "idx" in obj:
+                scenes.append(obj)
+        except Exception:
+            continue
+
+    # Extract top-level fields that may exist before the scenes array truncation
+    pillar_m  = re.search(r'"pillar"\s*:\s*"([^"]*)"', repaired)
+    caption_m = re.search(r'"caption"\s*:\s*"([^"]*)"', repaired)
+    hashtags_m = re.findall(r'"hashtags"\s*:\s*\[([^\]]*)\]', repaired)
+
+    if scenes:
+        caption  = caption_m.group(1) if caption_m else ""
+        hashtags = []
+        if hashtags_m:
+            hashtags = [h.strip().strip('"') for h in hashtags_m[-1].split(",") if h.strip()]
+        logger.warning("_tolerant_json: truncated output, recovered %d scenes via regex", len(scenes))
+        return {
+            "pillar": pillar_m.group(1) if pillar_m else "",
+            "character_used": "Host",
+            "scenes": scenes,
+            "caption": caption,
+            "hashtags": hashtags,
+        }
+
+    # Pass 4: complete failure — raise so the caller can retry or use fallback
+    raise json.JSONDecodeError("could not recover any scenes from truncated LLM output", repaired, 0)
+
+
+async def generate_studio_script(
+    pillar: str,
+    topic: str,
+    language: str = "en",
+    account: dict | None = None,
+    target_duration_secs: int = 90,
+) -> dict:
+    scene_count, words_per_scene = _calc_scenes(target_duration_secs)
+
     from backend.modules.news.aggregator import fetch_for_pillar
     headlines = await fetch_for_pillar(pillar, max_results=6)
 
     if headlines:
         news_block = "\n".join(f"• {h}" for h in headlines)
         user_prompt = (
-            f"PILLAR: {pillar}\nTOPIC: {topic}\n\n"
-            f"Real news context fetched today:\n{news_block}\n\n"
-            "Write the 6-scene script grounded in this real news. JSON only."
+            f"CATEGORY: {pillar}\nTOPIC: {topic}\n\n"
+            f"Recent news context:\n{news_block}\n\n"
+            f"Write the {scene_count}-scene script. JSON only."
         )
     else:
-        user_prompt = f"PILLAR: {pillar}\nTOPIC: {topic}\n\nWrite the 6-scene script now. JSON only."
+        user_prompt = (
+            f"CATEGORY: {pillar}\nTOPIC: {topic}\n\n"
+            f"Write the {scene_count}-scene script. JSON only."
+        )
 
-    for attempt in range(1, 4):
+    if account:
+        from backend.modules.accounts.manager import build_master_context
+        custom_script = (account.get("custom_prompts") or {}).get("script_system", "")
+        script_system = custom_script if custom_script else _build_script_system(scene_count, words_per_scene, target_duration_secs)
+        if not custom_script:
+            persona = account.get("persona", "")
+            if persona:
+                script_system += f"\n\nHOST PERSONA: {persona}"
+        master_ctx = build_master_context(account)
+        if master_ctx:
+            user_prompt = f"ACCOUNT CONTEXT:\n{master_ctx}\n\n" + user_prompt
+    else:
+        script_system = _build_script_system(scene_count, words_per_scene, target_duration_secs)
+
+    if language and language != "en":
+        lang_names = {"tl": "Filipino/Taglish", "es": "Spanish", "id": "Indonesian (Bahasa)"}
+        lang_name = lang_names.get(language, language.upper())
+        script_system += (
+            f"\n\nLANGUAGE: Write ALL scene text, caption, and hashtags in {lang_name}."
+        )
+
+    for attempt in range(1, 3):
         try:
             raw, used_template = await llm_router.generate_with_fallback(
-                _STUDIO_SCRIPT_SYSTEM, user_prompt, pillar=pillar, topic=topic
+                script_system, user_prompt, pillar=pillar, topic=topic
             )
             if used_template:
-                return _fallback_script(pillar, topic)
-            raw = raw.strip()
-            if raw.startswith("```"):
-                raw = "\n".join(raw.split("\n")[1:])
-                if raw.endswith("```"):
-                    raw = raw[:-3].strip()
-            data = json.loads(raw)
+                return _fallback_script(pillar, topic, scene_count)
+            from backend.utils import strip_fences as _strip_fences
+            raw = _strip_fences(raw.strip())
+            data = _tolerant_json(raw)
             scenes = data.get("scenes", [])
-            if len(scenes) >= 4:
+            if scenes:
+                # Always pad/trim to exact count — never retry just because LLM gave fewer
+                data["scenes"] = _enforce_scene_count(scenes, scene_count, pillar, topic)
+                logger.info(
+                    "studio_script ok attempt=%d got=%d padded_to=%d",
+                    attempt, len(scenes), scene_count,
+                )
                 return data
-            logger.warning("studio_script attempt=%d only %d scenes, retrying", attempt, len(scenes))
+            logger.warning("generate_studio_script attempt=%d: got 0 scenes, retrying", attempt)
         except Exception as exc:
             logger.warning("generate_studio_script attempt=%d: %s", attempt, exc)
-    return _fallback_script(pillar, topic)
+    return _fallback_script(pillar, topic, scene_count)
 
 
-def _fallback_script(pillar: str, topic: str) -> dict:
-    char = PILLAR_CHARACTERS.get(pillar, "Aming host")
-    lines = [
-        f"Mga kaibigan, makinig kayo sa mahalagang balita tungkol sa {topic}.",
-        f"Ito ang dapat malaman ng bawat Pilipino, lalo na tayo sa Palawan.",
-        f"Ayon sa mga pinagkakatiwalaang ulat, malaking epekto ito sa ating komunidad.",
-        f"Kaya naman, mahalagang maging updated tayo sa mga ganitong pangyayari.",
-        f"Ibahagi ninyo ito sa inyong mga mahal sa buhay para malaman nila.",
-        f"Mag-follow kayo para sa mas maraming updates tungkol sa ating Palawan.",
+def _enforce_scene_count(scenes: list[dict], target: int, pillar: str, topic: str) -> list[dict]:
+    """Trim or pad scene list so it has exactly `target` entries."""
+    if len(scenes) == target:
+        return scenes
+    if len(scenes) > target:
+        return scenes[:target]
+
+    fallback_kw = (pillar.split()[0] if pillar and pillar.split() else "content")
+    bridge_texts = [
+        f"Here's another perspective worth knowing about {topic}.",
+        f"Let's look at this from a different angle entirely.",
+        f"There's more to this story that most people don't know.",
+        f"Here's what the research actually shows on this topic.",
+        f"This is where things get especially interesting.",
+        f"The impact here is bigger than most people realise.",
+        f"One thing that often gets overlooked is the broader context.",
+        f"Let's break this down so it's easy to understand.",
+        f"Share this with someone who needs to hear it.",
+        f"Follow for more content like this every week.",
     ]
-    scenes = [{"idx": i, "text": t, "keywords": [topic.split()[0], "Philippines community"]}
+    existing = list(scenes) if scenes else [{"idx": 0, "text": topic, "keywords": [fallback_kw]}]
+    n_existing = len(existing)
+    start_idx = len(scenes)
+    for i in range(start_idx, target):
+        src = existing[i % n_existing]
+        scenes.append({
+            "idx": i,
+            "text": bridge_texts[i % len(bridge_texts)],
+            "keywords": src.get("keywords", [fallback_kw, "content"]),
+        })
+    logger.info("scene padding: %d to %d scenes for target duration", start_idx, target)
+    return scenes
+
+
+def _fallback_script(pillar: str, topic: str, scene_count: int = 6) -> dict:
+    kw = topic.split()[0] if topic.split() else pillar
+    base_lines = [
+        f"Today we're covering an important topic: {topic}.",
+        f"This is something that's gaining attention in the {pillar} space right now.",
+        f"Here's what the latest information tells us about this subject.",
+        f"Understanding this could make a real difference in how you approach {pillar}.",
+        f"The key insight here is something most people overlook entirely.",
+        f"Let's break down exactly what this means for you and why it matters.",
+        f"Experts in the field have highlighted this as a major point of interest.",
+        f"Here's how you can apply this knowledge starting today.",
+        f"Many people have already seen results by acting on this information.",
+        f"Share this with someone who needs to know about it.",
+        f"Follow for more content like this — new videos every week.",
+        f"Stay informed and stay ahead — that's why we're here.",
+    ]
+    # Cycle base lines if scene_count exceeds the template
+    lines = [base_lines[i % len(base_lines)] for i in range(scene_count)]
+    scenes = [{"idx": i, "text": t, "keywords": [kw, "trending"]}
               for i, t in enumerate(lines)]
     return {
-        "pillar": pillar, "character_used": char,
+        "pillar": pillar, "character_used": "Host",
         "scenes": scenes,
-        "caption": f"Alamin ang tungkol sa {topic}! {lines[0]} Follow kami para sa mas maraming balita. #Palawan #Philippines",
-        "hashtags": ["reels", "viral", "fyp", "foryou", "pilipino", "pinoy", "Palawan",
-                     "PuertoPrincesa", "Philippines", "PinoyContent", "FilipinoCommunity",
-                     "PalawanLife", "PalawanPride", "InfoPH", "Trending", "ContentCreator",
-                     "InstagramReels", "Balita", "Community", "PinoyVibes"],
+        "caption": f"{topic}\n\n{lines[0]} {lines[1]}\n\nFollow for more! #reels #viral #fyp #trending",
+        "hashtags": ["reels", "viral", "fyp", "trending", "foryoupage", "contentcreator",
+                     "shortvideo", "instagramreels", "socialmedia", "learnontiktok",
+                     "facts", "informative", "mustwatch", "explore", "knowledge",
+                     "dailycontent", "tiktoklearn", "reelsvideo", "share", "follow"],
         "_fallback": True,
     }
 
 
 # ── Asset helpers ─────────────────────────────────────────────────────────────
 
+_STOP_WORDS = {
+    "the","a","an","is","are","was","were","be","been","this","that","and","or","but",
+    "in","on","at","to","for","of","with","by","from","we","it","they","you","i",
+    "what","how","why","when","who","here","there","our","their","its","your","my",
+    "re","ve","ll","s","t","d","m","we're","it's","that's","don't","can't","won't",
+    "let","get","got","has","have","had","do","did","does","would","could","should",
+    "about","more","also","just","so","then","now","new","first","last","most","many",
+}
+
+
+def _build_pexels_queries(
+    keywords: list[str],
+    scene_text: str,
+    topic: str = "",
+) -> list[tuple[str, str]]:
+    """Return (query, orientation) pairs to try in order (most specific first).
+
+    Strategy:
+    1. LLM keywords as-is (most specific)
+    2. Topic + first keyword (grounds generic keywords to the topic)
+    3. Scene text words (extra coverage from narration content)
+    4. Topic alone as last resort (guarantees topic relevance)
+    """
+    queries: list[tuple[str, str]] = []
+    kws = [k.strip() for k in keywords if k and k.strip()]
+
+    # Extract 2-3 meaningful topic words to use as a grounding prefix
+    topic_words = [
+        w.strip(".,!?;:").lower()
+        for w in topic.split()
+        if len(w) > 3 and w.strip(".,!?;:").lower() not in _STOP_WORDS
+    ][:3]
+    topic_prefix = " ".join(topic_words)
+
+    if kws:
+        # Primary: exact LLM keywords (portrait first, landscape fallback)
+        full_kw = " ".join(kws[:3])
+        queries.append((full_kw, "portrait"))
+        queries.append((full_kw, "landscape"))
+
+        # Secondary: topic + first keyword — grounds generic keywords to the topic
+        if topic_prefix and topic_prefix.lower() not in full_kw.lower():
+            queries.append((f"{topic_prefix} {kws[0]}", "portrait"))
+            queries.append((f"{topic_prefix} {kws[0]}", "landscape"))
+
+    # Tertiary: meaningful words from scene narration
+    if scene_text:
+        words = [
+            w.strip(".,!?;:()\"'").lower()
+            for w in scene_text.split()
+            if len(w) > 4 and w.strip(".,!?;:()\"'").lower() not in _STOP_WORDS
+        ][:6]
+        if words:
+            text_q = " ".join(words[:4])
+            queries.append((text_q, "portrait"))
+            queries.append((text_q, "landscape"))
+
+    # Last resort: topic itself — always relevant even if generic
+    if topic_prefix:
+        queries.append((topic_prefix, "portrait"))
+        queries.append((topic_prefix, "landscape"))
+
+    # De-duplicate while preserving order
+    seen: set[tuple[str, str]] = set()
+    deduped = []
+    for item in queries:
+        if item not in seen:
+            seen.add(item)
+            deduped.append(item)
+    return deduped
+
+
 async def _fetch_pexels_clip(
     keywords: list[str],
     exclude: set[Path] | None = None,
+    scene_text: str = "",
+    topic: str = "",
+    min_duration: float = 0.0,
 ) -> Path | None:
     """
-    Fetch a Pexels portrait clip for the given keywords.
-    Skips any clip whose path is in `exclude` so each scene gets a unique clip.
-    Clips are cached by Pexels video ID — different videos → different files.
+    Fetch a Pexels clip that is:
+    - Unique within this job (exclude set)
+    - Visually different across runs (random page + shuffled results)
+    - Long enough not to loop obviously (min_duration filter)
+
+    Key design decisions:
+    - Search LANDSCAPE (2-3x more clips than portrait) then crop to portrait in FFmpeg
+    - Randomise page (1-5) on every call so repeated queries yield different clips
+    - Shuffle the result list before iterating so the first non-excluded clip varies
     """
     api_key = await get_key("pexels")
     if not api_key:
         return None
-    query = " ".join(k for k in keywords[:2] if k)
-    if not query:
-        return None
+
     exclude = exclude or set()
     _CLIPS_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            resp = await c.get(
-                f"{_PEXELS_BASE}/search",
-                params={"query": query, "per_page": 10, "orientation": "portrait"},
-                headers={"Authorization": api_key},
-            )
-            resp.raise_for_status()
-            videos = resp.json().get("videos", [])
 
-        for video in videos:
-            # Cache by video ID — guarantees each cached file is a unique clip
-            candidate = _CLIPS_DIR / f"pexels_{video['id']}.mp4"
-            if candidate in exclude:
-                continue  # already used in this job
+    # Build ordered list of (query, orientation) pairs — landscape first for variety
+    kws = [k.strip() for k in keywords if k and k.strip()]
+    topic_words = [
+        w.strip(".,!?;:").lower()
+        for w in topic.split()
+        if len(w) > 3 and w.strip(".,!?;:").lower() not in _STOP_WORDS
+    ][:2]
 
-            if candidate.exists() and candidate.stat().st_size > 50_000:
-                logger.info("pexels cache hit %s query=%r", candidate.name, query)
-                return candidate
+    queries: list[str] = []
+    if kws:
+        queries.append(" ".join(kws[:2]))          # first 2 keywords
+        queries.append(kws[0])                      # just the first keyword
+    if topic_words:
+        queries.append(" ".join(topic_words))       # topic as anchor
+    # Scene text fallback
+    if scene_text:
+        words = [
+            w.strip(".,!?;:()\"'").lower()
+            for w in scene_text.split()
+            if len(w) > 4 and w.strip(".,!?;:()\"'").lower() not in _STOP_WORDS
+        ]
+        if words:
+            queries.append(" ".join(words[:3]))
 
-            files = [f for f in video.get("video_files", []) if f.get("file_type") == "video/mp4"]
-            if not files:
-                continue
-            chosen = next((f for f in files if f.get("quality") in ("sd", "hd")), files[0])
+    # De-duplicate queries
+    seen_q: set[str] = set()
+    unique_queries = [q for q in queries if q and not (q in seen_q or seen_q.add(q))]
 
-            async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
-                async with c.stream("GET", chosen["link"]) as r:
-                    r.raise_for_status()
-                    with candidate.open("wb") as f:
-                        async for chunk in r.aiter_bytes(65536):
-                            f.write(chunk)
+    for query in unique_queries:
+        for orientation in ("landscape", "portrait"):
+            # Random page 1-5 so every call gets a different subset of results
+            page = random.randint(1, 5)
+            try:
+                async with httpx.AsyncClient(timeout=15) as c:
+                    resp = await c.get(
+                        f"{_PEXELS_BASE}/search",
+                        params={
+                            "query": query,
+                            "per_page": 20,
+                            "page": page,
+                            "orientation": orientation,
+                        },
+                        headers={"Authorization": api_key},
+                    )
+                    resp.raise_for_status()
+                    videos = resp.json().get("videos", [])
 
-            if candidate.stat().st_size > 50_000:
-                logger.info("pexels clip %s query=%r", candidate.name, query)
-                return candidate
-            candidate.unlink(missing_ok=True)
+                # Shuffle so we don't always pick the same "top" clip from the page
+                random.shuffle(videos)
 
-    except Exception as exc:
-        logger.warning("pexels fetch failed query=%r: %s", query, exc)
+                for video in videos:
+                    clip_dur = video.get("duration", 0)
+                    if min_duration > 0 and clip_dur > 0 and clip_dur < min_duration * 0.4:
+                        continue  # skip very short clips that would loop too visibly
+
+                    candidate = _CLIPS_DIR / f"pexels_{video['id']}.mp4"
+                    if candidate in exclude:
+                        continue
+
+                    if candidate.exists() and candidate.stat().st_size > 50_000:
+                        logger.info("pexels cache %s q=%r p=%d dur=%ss", candidate.name, query, page, clip_dur)
+                        return candidate
+
+                    files = [f for f in video.get("video_files", []) if f.get("file_type") == "video/mp4"]
+                    if not files:
+                        continue
+                    chosen = next((f for f in files if f.get("quality") in ("sd", "hd")), files[0])
+
+                    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+                        async with c.stream("GET", chosen["link"]) as r:
+                            r.raise_for_status()
+                            with candidate.open("wb") as f:
+                                async for chunk in r.aiter_bytes(65536):
+                                    f.write(chunk)
+
+                    if candidate.stat().st_size > 50_000:
+                        logger.info("pexels dl %s q=%r orient=%s p=%d dur=%ss",
+                                    candidate.name, query, orientation, page, clip_dur)
+                        return candidate
+                    candidate.unlink(missing_ok=True)
+
+            except Exception as exc:
+                logger.warning("pexels q=%r orient=%s p=%d: %s", query, orientation, page, exc)
+
     return None
 
 
-async def _fetch_pollinations_image(pillar: str, idx: int, seed: str) -> Path:
+_SCENE_COLORS = [
+    "0x1a1a2e", "0x16213e", "0x0f3460", "0x533483",
+    "0x2d4059", "0x1b262c", "0x2c003e", "0x132226", "0x0d0d2b",
+]
+_PEXELS_QUERIES = {
+    "BALITA_NGAYON":     "Philippines community news",
+    "JOB_ALERT":         "Filipino job interview office",
+    "OFW_PAMILYA":       "Filipino family reunion airport",
+    "LUTONG_PALAWAN":    "traditional Filipino food colorful",
+    "HIWAGA_KALIKASAN":  "Palawan cave underground river",
+    "KALIKASAN_PALAWAN": "Palawan beach tropical paradise",
+    "GOV_SCHEMES":       "Philippines barangay community",
+}
+
+async def _fetch_scene_image(
+    pillar: str,
+    idx: int,
+    seed: str,
+    topic: str = "",
+    keywords: list[str] | None = None,
+) -> Path:
+    """
+    Fetch one background image. Tries in order:
+      1. Pexels Photos (free, uses stored Pexels key)
+      2. Pollinations.ai (free AI image, no key)
+      3. FFmpeg solid-colour (guaranteed offline fallback)
+    """
     _TMP.mkdir(parents=True, exist_ok=True)
-    base   = _BASE_PROMPTS.get(pillar, "beautiful Palawan Philippines tropical nature")
-    suffix = _IMG_SUFFIXES[idx % len(_IMG_SUFFIXES)]
-    prompt = base + suffix
-    slug   = hashlib.md5(f"{seed}{idx}".encode()).hexdigest()[:10]
-    out    = _TMP / f"img_{slug}.jpg"
+    slug = hashlib.md5(f"{seed}{idx}".encode()).hexdigest()[:10]
+    out  = _TMP / f"img_{slug}.jpg"
     if out.exists() and out.stat().st_size > 5_000:
         return out
-    safe = prompt.replace(" ", "%20").replace(",", "%2C").replace("'", "%27")
-    url  = (f"https://image.pollinations.ai/prompt/{safe}"
-            f"?width=1280&height=2276&nologo=true&model=flux&seed={idx}")
-    async with httpx.AsyncClient(timeout=90) as c:
-        r = await c.get(url, follow_redirects=True)
-        r.raise_for_status()
-        out.write_bytes(r.content)
-    logger.info("pollinations img %s %d bytes", out.name, out.stat().st_size)
-    return out
 
+    # Build Pollinations prompt from keywords/topic
+    if keywords:
+        kw_str = ", ".join(keywords[:2])
+        subject = f"{kw_str}, {topic}" if topic else kw_str
+    else:
+        subject = topic or pillar.replace("_", " ").lower()
+    suffix = _IMG_SUFFIXES[idx % len(_IMG_SUFFIXES)]
+    prompt = subject + suffix
 
-async def _run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
-    """Run FFmpeg in a thread pool (Windows asyncio subprocess workaround). Uses absolute path."""
-    resolved = [_FFMPEG_BIN if c == "ffmpeg" else c for c in cmd]
-    loop = asyncio.get_event_loop()
-    def _sync():
-        r = subprocess.run(resolved, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        return r.returncode, r.stderr
-    return await loop.run_in_executor(_ffmpeg_pool, _sync)
+    # ── 1. Pexels Photos ──────────────────────────────────────────────────────
+    try:
+        from backend.modules.api_keys.vault import get_key
+        import random
+        pexels_key = await get_key("pexels")
+        if pexels_key:
+            query = _PEXELS_QUERIES.get(pillar, subject.split(",")[0].strip())
+            async with httpx.AsyncClient(timeout=20) as c:
+                r = await c.get(
+                    "https://api.pexels.com/v1/search",
+                    params={"query": query, "per_page": 5, "orientation": "portrait", "size": "large"},
+                    headers={"Authorization": pexels_key},
+                )
+                if r.status_code == 200:
+                    photos = r.json().get("photos", [])
+                    if photos:
+                        img_url = random.choice(photos)["src"]["large2x"]
+                        r2 = await c.get(img_url, follow_redirects=True, timeout=30)
+                        if r2.status_code == 200 and len(r2.content) > 5_000:
+                            out.write_bytes(r2.content)
+                            logger.info("scene img via Pexels %s %d bytes", out.name, len(r2.content))
+                            return out
+    except Exception as exc:
+        logger.debug("Pexels photo attempt failed for scene %d: %s", idx, exc)
+
+    # ── 2. Pollinations.ai ────────────────────────────────────────────────────
+    try:
+        from urllib.parse import quote as _quote
+        safe = _quote(prompt, safe="")
+        url  = (f"https://image.pollinations.ai/prompt/{safe}"
+                f"?width=1280&height=2276&nologo=true&model=turbo&seed={idx}")
+        async with httpx.AsyncClient(timeout=90) as c:
+            r = await c.get(url, follow_redirects=True)
+            if r.status_code == 200 and len(r.content) > 5_000:
+                out.write_bytes(r.content)
+                logger.info("scene img via Pollinations %s %d bytes", out.name, len(r.content))
+                return out
+            logger.warning("Pollinations returned %d for scene %d", r.status_code, idx)
+    except Exception as exc:
+        logger.debug("Pollinations attempt failed for scene %d: %s", idx, exc)
+
+    # ── 3. FFmpeg solid-colour fallback ───────────────────────────────────────
+    color = _SCENE_COLORS[idx % len(_SCENE_COLORS)]
+    rc, err = await _run_ffmpeg([
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", f"color=c={color}:s=1280x2276:r=1",
+        "-frames:v", "1", str(out),
+    ])
+    if rc == 0:
+        logger.info("scene img via colour fallback (%s) %s", color, out.name)
+        return out
+
+    raise RuntimeError(f"All image sources failed for scene {idx}")
 
 
 async def _probe_duration(audio_path: Path) -> float:
@@ -518,6 +866,8 @@ async def run_pipeline(
     caption: str,
     hashtags: list[str],
     job_id: str,
+    tts_voice: str = "fil-PH-BlessicaNeural",
+    account: dict | None = None,
 ) -> AsyncGenerator[dict, None]:
     """
     Async generator yielding SSE-compatible dicts.
@@ -542,7 +892,13 @@ async def run_pipeline(
 
             # Try Pexels first — skip any clip already used in this job
             keywords   = sc.get("keywords", [])
-            clip_path  = await _fetch_pexels_clip(keywords, exclude=used_clips)
+            clip_path  = await _fetch_pexels_clip(
+                keywords,
+                exclude=used_clips,
+                scene_text=sc.get("text", ""),
+                topic=topic,
+                min_duration=8.0,   # skip clips <4s so looping isn't obvious
+            )
             if clip_path:
                 used_clips.add(clip_path)
             image_path = None
@@ -552,8 +908,10 @@ async def run_pipeline(
                 if i > 0:
                     await asyncio.sleep(0.4)
                 try:
-                    image_path = await _fetch_pollinations_image(pillar, i, job_id)
-                    src = "AI image"
+                    image_path = await _fetch_scene_image(
+                        pillar, i, job_id, topic=topic, keywords=keywords
+                    )
+                    src = "image"
                 except Exception as img_exc:
                     logger.error("scene %d image fetch failed: %r", i, img_exc)
                     raise RuntimeError(f"Scene {i+1} image fetch failed: {type(img_exc).__name__}: {img_exc}") from img_exc
@@ -564,7 +922,7 @@ async def run_pipeline(
 
             # TTS audio
             try:
-                audio_bytes, timestamps = await text_to_audio_with_timestamps(sc["text"])
+                audio_bytes, timestamps = await text_to_audio_with_timestamps(sc["text"], voice=tts_voice)
             except Exception as tts_exc:
                 logger.error("scene %d TTS failed: %r", i, tts_exc)
                 audio_bytes, timestamps = b"", []
@@ -575,11 +933,11 @@ async def run_pipeline(
                 duration = await _probe_duration(audio_path)
                 if duration < 0.5:
                     logger.warning("scene %d probed duration=%.2f, suspicious", i, duration)
-                    duration = max(len(sc["text"].split()) / 2.5, 3.0)
+                    duration = max(len(sc["text"].split()) / 3.5, 3.0)
             else:
                 # TTS returned nothing — make silent audio, estimate duration from word count
                 logger.warning("scene %d TTS returned empty bytes, using silence", i)
-                duration = max(len(sc["text"].split()) / 2.5, 3.0)
+                duration = max(len(sc["text"].split()) / 3.5, 3.0)
                 await _make_silent_audio(audio_path, duration)
                 timestamps = []
 

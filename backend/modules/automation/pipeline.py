@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from backend.config import MEDIA_DIR
 from backend.database import get_connection
 from backend.modules.automation.scheduler import select_pillar
+from backend.modules.automation.topic_engine import get_topic as get_pooled_topic
 from backend.modules.content.caption_gen import generate_caption, get_recent_hashtags
 from backend.modules.content.fact_checker import fact_check
 from backend.modules.content.job_formatter import format_job_listing
@@ -31,6 +32,7 @@ from backend.modules.content.script_writer import generate_script
 from backend.modules.image.generator import generate_image
 from backend.modules.news.aggregator import fetch_all
 from backend.modules.news.scorer import score_articles
+from backend.modules.social.image_host import upload_image_for_instagram, upload_video_for_instagram
 from backend.modules.social.instagram import post_image, post_reel, verify_token
 from backend.modules.video.assembler import assemble
 from backend.modules.video.stock import get_clip_for_pillar
@@ -39,17 +41,27 @@ from backend.modules.voice_assistant.responder import text_to_audio_with_timesta
 logger = logging.getLogger(__name__)
 PHT = ZoneInfo("Asia/Manila")
 
-_AUDIO_DIR = MEDIA_DIR / "audio"
-_IMAGE_DIR = MEDIA_DIR / "images"
+_AUDIO_DIR   = MEDIA_DIR / "audio"
+_IMAGE_DIR   = MEDIA_DIR / "images"
+_CONTENT_DIR = MEDIA_DIR / "content"
+
+
+def _pillar_dir(pillar: str) -> Path:
+    """Daily folder: media/content/{PILLAR}/YYYY-MM-DD/"""
+    today = datetime.now(PHT).strftime("%Y-%m-%d")
+    d = _CONTENT_DIR / pillar / today
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
-def _create_task(pillar: str, topic: str) -> int:
+def _create_task(pillar: str, topic: str, account_id: int = 1) -> int:
+    """Single atomic INSERT — task row is complete from the moment it is created."""
     conn = get_connection()
     cur  = conn.execute(
-        "INSERT INTO tasks (pillar, topic, status) VALUES (?, ?, 'running')",
-        (pillar, topic),
+        "INSERT INTO tasks (pillar, topic, status, account_id) VALUES (?, ?, 'running', ?)",
+        (pillar, topic, account_id),
     )
     task_id = cur.lastrowid
     conn.commit()
@@ -79,50 +91,51 @@ def _create_post_log(task_id: int, pillar: str, status: str, error: str | None =
     conn.close()
 
 
-# ── Topic picker from news ────────────────────────────────────────────────────
+# ── Topic picker (uses pool engine, falls back to live news) ──────────────────
 
-async def _pick_topic(preferred_pillar: str) -> str:
+async def _pick_topic(preferred_pillar: str, account_id: int = 1) -> str:
+    try:
+        return await get_pooled_topic(preferred_pillar, account_id=account_id)
+    except Exception as exc:
+        logger.warning("topic pool failed, falling back to news scorer: %s", exc)
+
+    # Legacy fallback — score live news articles
     try:
         articles = await fetch_all()
         if articles:
             scored = await score_articles(articles)
             for art in scored.get("scored_articles", []):
-                if art.get("blocked"):
+                # scorer uses "recommendation": "POST"/"SKIP"/"BLOCKED"
+                # and "recommended_pillar" — not "blocked"/"pillar_fit"
+                if art.get("recommendation") != "POST":
                     continue
-                if art.get("pillar_fit") == preferred_pillar or not preferred_pillar:
+                if art.get("recommended_pillar") == preferred_pillar or not preferred_pillar:
                     return art.get("title", "trending Palawan news")
     except Exception as exc:
-        logger.warning("topic pick failed: %s", exc)
+        logger.warning("news scorer fallback also failed: %s", exc)
+
     return "pinakabagong balita sa Palawan"
 
 
-# ── Instagram URL builder ─────────────────────────────────────────────────────
-
-def _public_url(path: Path) -> str | None:
-    """Build a publicly accessible URL if PUBLIC_BASE_URL is configured."""
-    import os
-    base = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
-    if not base:
-        return None
-    # path is inside MEDIA_DIR — derive relative portion
-    try:
-        rel = path.relative_to(MEDIA_DIR)
-        return f"{base}/media/{rel.as_posix()}"
-    except ValueError:
-        return None
+# ── Media upload (replaces _public_url — works with or without PUBLIC_BASE_URL) ─
+# upload_image_for_instagram / upload_video_for_instagram imported above.
+# They try PUBLIC_BASE_URL first, then catbox.moe anonymous upload.
+# No configuration needed for catbox.moe — it is always available.
 
 
 # ── Content generation (shared by both run modes) ─────────────────────────────
 
-async def _generate_content(pillar: str, topic: str, raw_script: str | None = None) -> dict:
+async def _generate_content(pillar: str, topic: str, account: dict | None = None) -> dict:
     """Run script → fact_check → caption. Returns dict with all three results."""
-    script_result = await generate_script(pillar=pillar, topic=topic)
+    script_result = await generate_script(pillar=pillar, topic=topic, account=account)
     if script_result.get("retry_exhausted") or not script_result.get("script"):
         raise RuntimeError(f"script_writer failed: {script_result.get('issues', 'unknown')}")
 
     fc_result = await fact_check(script=script_result["script"], pillar=pillar)
-    if fc_result.get("verdict") == "REJECT":
-        raise ValueError(f"fact_check REJECT: {fc_result.get('issues_found')}")
+    # Fact-checker only ever returns "VERIFIED" or "NEEDS_REVISION" — never "REJECT".
+    # Log a warning when revision was needed so operators can audit output quality.
+    if fc_result.get("verdict") == "NEEDS_REVISION":
+        logger.warning("fact_check NEEDS_REVISION after both passes; proceeding with best-effort script")
 
     verified_script = fc_result.get("verified_script", script_result["script"])
     cap_result = await generate_caption(
@@ -130,6 +143,7 @@ async def _generate_content(pillar: str, topic: str, raw_script: str | None = No
         verified_script=verified_script,
         topic=topic,
         recent_hashtags=get_recent_hashtags(),
+        account=account,
     )
     if cap_result.get("retry_exhausted"):
         raise RuntimeError("caption_gen failed after retries")
@@ -144,23 +158,31 @@ async def _generate_content(pillar: str, topic: str, raw_script: str | None = No
 
 # ── SCHEDULED RUN ─────────────────────────────────────────────────────────────
 
-async def _run_scheduled(pillar: str, topic: str, task_id: int) -> dict:
+async def _run_scheduled(pillar: str, topic: str, task_id: int, account: dict | None = None) -> dict:
     """
     Script → fact-check → caption → TTS → Pexels clip → FFmpeg video → Instagram Reel.
     Falls back gracefully at each media step.
     """
-    _AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = _pillar_dir(pillar)
+    account_slug = account["slug"] if account else "default"
 
     # ── content passes ────────────────────────────────────────────────────────
-    content = await _generate_content(pillar, topic)
+    content = await _generate_content(pillar, topic, account=account)
 
     # ── TTS + timestamps ──────────────────────────────────────────────────────
-    audio_bytes, timestamps = await text_to_audio_with_timestamps(content["verified_script"])
+    tts_voice = account.get("tts_voice") if account else None
+    audio_bytes, timestamps = await text_to_audio_with_timestamps(
+        content["verified_script"], voice=tts_voice
+    )
     if not audio_bytes:
         raise RuntimeError("TTS returned empty audio")
 
-    audio_path = _AUDIO_DIR / f"{task_id}.mp3"
+    audio_path = out_dir / f"{task_id}.mp3"
     audio_path.write_bytes(audio_bytes)
+
+    # Save caption + hashtags as sidecar text file
+    cap_text = content["caption"].get("caption", "")
+    (out_dir / f"{task_id}_caption.txt").write_text(cap_text, encoding="utf-8")
 
     # ── Pexels clip (optional) ────────────────────────────────────────────────
     clip_path: Path | None = None
@@ -186,6 +208,13 @@ async def _run_scheduled(pillar: str, topic: str, task_id: int) -> dict:
             timestamps=timestamps,
             image_path=image_path,
         )
+        # Move/copy finished video into pillar folder
+        if video_path and video_path.exists():
+            dest = out_dir / video_path.name
+            if dest != video_path:
+                import shutil
+                shutil.copy2(video_path, dest)
+                video_path = dest
     except Exception as exc:
         logger.error("video assembly failed for task %s: %s", task_id, exc)
 
@@ -194,21 +223,39 @@ async def _run_scheduled(pillar: str, topic: str, task_id: int) -> dict:
     post_result: dict = {}
 
     if video_path and video_path.exists():
-        video_url = _public_url(video_path)
-        if video_url:
-            post_result = await post_reel(video_url=video_url, caption=caption_text)
-        else:
-            post_result = {"manual_post_required": True,
-                           "local_path": str(video_path),
-                           "reason": "PUBLIC_BASE_URL not set — post manually"}
+        try:
+            video_url  = await upload_video_for_instagram(video_path)
+            post_result = await post_reel(video_url=video_url, caption=caption_text, account_slug=account_slug)
+            post_result["uploaded_url"] = video_url
+        except Exception as exc:
+            logger.error("video upload/post failed for task %s: %s", task_id, exc)
+            # Fall back to image if video upload fails
+            if image_path and image_path.exists():
+                logger.info("falling back to image post for task %s", task_id)
+                try:
+                    image_url   = await upload_image_for_instagram(image_path)
+                    post_result = await post_image(image_url=image_url, caption=caption_text, account_slug=account_slug)
+                    post_result["uploaded_url"]   = image_url
+                    post_result["fallback_reason"] = f"Video upload failed: {exc}"
+                except Exception as img_exc:
+                    post_result = {"manual_post_required": True,
+                                   "local_path": str(video_path),
+                                   "reason": f"Video and image upload both failed: {img_exc}"}
+            else:
+                post_result = {"manual_post_required": True,
+                               "local_path": str(video_path),
+                               "reason": f"Upload failed: {exc}"}
+
     elif image_path and image_path.exists():
-        image_url = _public_url(image_path)
-        if image_url:
-            post_result = await post_image(image_url=image_url, caption=caption_text)
-        else:
+        try:
+            image_url   = await upload_image_for_instagram(image_path)
+            post_result = await post_image(image_url=image_url, caption=caption_text, account_slug=account_slug)
+            post_result["uploaded_url"] = image_url
+        except Exception as exc:
+            logger.error("image upload/post failed for task %s: %s", task_id, exc)
             post_result = {"manual_post_required": True,
                            "local_path": str(image_path),
-                           "reason": "PUBLIC_BASE_URL not set — post manually"}
+                           "reason": f"Upload failed: {exc}"}
     else:
         post_result = {"manual_post_required": True, "reason": "No media generated"}
 
@@ -271,13 +318,15 @@ async def _run_job_alert(
     post_result: dict = {}
 
     if image_path and image_path.exists():
-        image_url = _public_url(image_path)
-        if image_url:
+        try:
+            image_url   = await upload_image_for_instagram(image_path)
             post_result = await post_image(image_url=image_url, caption=caption_text)
-        else:
+            post_result["uploaded_url"] = image_url
+        except Exception as exc:
+            logger.error("job alert image upload/post failed for task %s: %s", task_id, exc)
             post_result = {"manual_post_required": True,
                            "local_path": str(image_path),
-                           "reason": "PUBLIC_BASE_URL not set — post manually"}
+                           "reason": f"Upload failed: {exc}"}
     else:
         post_result = {"manual_post_required": True, "reason": "Image generation failed"}
 
@@ -296,16 +345,20 @@ async def run(
     topic:  str | None = None,
     raw_job_listing: str | None = None,
     job_source: str = "PESO",
+    account_id: int = 1,
 ) -> dict:
     """
-    Entry point for all three automated run modes:
-      - POST NOW:       pillar provided → skip scheduler
-      - SCHEDULED RUN:  pillar=None → scheduler decides
-      - JOB ALERT RUN:  pillar='JOB_ALERT' → job-alert branch
+    Entry point for all automated run modes. account_id selects which account posts.
     """
+    from backend.modules.accounts.manager import get_account
+    account = get_account(account_id)
+
+    # Use account's pillars if no pillar specified
+    account_pillars = account.get("pillars") if account else None
+
     # ── pillar selection ──────────────────────────────────────────────────────
     if pillar is None:
-        sched = await select_pillar()
+        sched = await select_pillar(allowed_pillars=account_pillars)
         if not sched.get("proceed"):
             return {
                 "blocked":      True,
@@ -319,11 +372,11 @@ async def run(
 
     # ── topic ─────────────────────────────────────────────────────────────────
     if topic is None and pillar != "JOB_ALERT":
-        topic = await _pick_topic(pillar)
+        topic = await _pick_topic(pillar, account_id=account_id)
 
     effective_topic = topic or "trabaho sa Palawan"
-    logger.info("pipeline start pillar=%s topic=%s", pillar, effective_topic)
-    task_id = _create_task(pillar, effective_topic)
+    logger.info("pipeline start account_id=%d pillar=%s topic=%s", account_id, pillar, effective_topic)
+    task_id = _create_task(pillar, effective_topic, account_id=account_id)
 
     try:
         if pillar == "JOB_ALERT":
@@ -333,7 +386,7 @@ async def run(
                 job_source=job_source,
             )
         else:
-            result = await _run_scheduled(pillar=pillar, topic=effective_topic, task_id=task_id)
+            result = await _run_scheduled(pillar=pillar, topic=effective_topic, task_id=task_id, account=account)
 
         full_result = {
             "pillar":       pillar,

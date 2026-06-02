@@ -6,8 +6,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:8000',
-      '/ws': { target: 'ws://localhost:8000', ws: true },
+      '/api':   'http://localhost:8765',
+      '/media': 'http://localhost:8765',
+      '/ws':    { target: 'ws://localhost:8765', ws: true },
     },
   },
 })
