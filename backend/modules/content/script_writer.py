@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 from backend.modules.llm import router as llm_router
 from backend.utils import strip_fences as _strip_fences
 
@@ -121,6 +122,23 @@ Example for sinigang: ["Filipino sour soup", "shrimp seafood", "family eating to
 "steam rising from bowl", "rainy day window"]\
 """
 
+# ── Variety seeds ─────────────────────────────────────────────────────────────
+# Picked randomly each call so the same topic never produces the same structure.
+# The LLM is instructed to lead with this angle — it overrides its default pattern.
+_ANGLES = [
+    "ANGLE: Open with a human story or a specific person's experience.",
+    "ANGLE: Lead with a surprising or little-known local fact about Palawan.",
+    "ANGLE: Start with a direct question that the viewer is probably already thinking.",
+    "ANGLE: Open with an urgent situation — something happening right now.",
+    "ANGLE: Begin by naming a relatable everyday problem, then offer the insight.",
+    "ANGLE: Open with a strong sensory detail — a sound, smell, or feeling.",
+    "ANGLE: Start with a bold short statement, then explain it.",
+    "ANGLE: Open with contrast — noon vs. ngayon, tama vs. mali, dati vs. ngayon.",
+    "ANGLE: Begin in the middle of an action — 'Habang nag-aaplika si Ate...'",
+    "ANGLE: Open with a specific number or statistic that surprises.",
+]
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _build_user_prompt(
@@ -134,6 +152,9 @@ def _build_user_prompt(
         parts.append(f"NEWS_CONTEXT: {news_context}")
     if additional_notes:
         parts.append(f"ADDITIONAL_NOTES: {additional_notes}")
+    # Inject a random structural angle so repeated calls on the same topic
+    # produce genuinely different scripts instead of the same fill-in-the-blank pattern.
+    parts.append(random.choice(_ANGLES))
     parts.append("\nWrite the script now. Return JSON only.")
     return "\n".join(parts)
 

@@ -107,8 +107,13 @@ def _load_order() -> list[str]:
     return _DEFAULT_ORDER
 
 
-async def generate(system_prompt: str, user_prompt: str) -> str:
-    """Try each provider in the configured order until one succeeds."""
+async def generate(system_prompt: str, user_prompt: str, temperature: float = 0.9) -> str:
+    """Try each provider in the configured order until one succeeds.
+
+    temperature controls creativity vs. consistency:
+      0.9  — default, good for script/caption/topic generation
+      0.5  — recommended for fact-checking / structured review tasks
+    """
     order      = _load_order()
     last_error: Exception | None = None
 
@@ -117,7 +122,7 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
         if not fn:
             continue
         try:
-            result = await fn(system_prompt, user_prompt)
+            result = await fn(system_prompt, user_prompt, temperature=temperature)
             logger.info("llm_provider=%s status=ok", name)
             with _count_lock:
                 _call_counts[name] += 1
@@ -136,13 +141,14 @@ async def generate_with_fallback(
     user_prompt: str,
     pillar: str = "",
     topic: str = "",
+    temperature: float = 0.9,
 ) -> tuple[str, bool]:
     """
     Like generate() but never raises — returns (text, used_template).
     Falls back to offline templates when every LLM provider is down.
     """
     try:
-        text = await generate(system_prompt, user_prompt)
+        text = await generate(system_prompt, user_prompt, temperature=temperature)
         return text, False
     except Exception as exc:
         logger.error("all LLM providers failed, using offline template: %s", exc)

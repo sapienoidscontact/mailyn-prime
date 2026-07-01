@@ -5,6 +5,7 @@ Both are free with no registration.
 """
 import asyncio
 import logging
+import random
 import urllib.parse
 
 import httpx
@@ -23,7 +24,7 @@ _RATE_LIMIT_DELAY = 5  # seconds to wait only after a true 429 rate-limit respon
 _RATE_LIMITED = "__rate_limited__"  # sentinel: caller should pause before next model
 
 
-async def _try_post(system_prompt: str, user_prompt: str, model: str) -> str | None:
+async def _try_post(system_prompt: str, user_prompt: str, model: str, temperature: float = 0.9) -> str | None:
     """Try the OpenAI-compatible POST endpoint. Returns text, _RATE_LIMITED sentinel, or None."""
     payload = {
         "model": model,
@@ -31,7 +32,10 @@ async def _try_post(system_prompt: str, user_prompt: str, model: str) -> str | N
             {"role": "system", "content": system_prompt},
             {"role": "user",   "content": user_prompt},
         ],
-        "seed": 42,
+        "temperature": temperature,
+        # Do NOT set a fixed seed — a hardcoded seed produces identical output
+        # every time for the same prompt, making content feel like a preset.
+        "seed": random.randint(0, 2**31 - 1),
     }
     async with httpx.AsyncClient(timeout=90) as c:
         resp = await c.post(_POST_URL, json=payload)
@@ -60,7 +64,7 @@ async def _try_get(system_prompt: str, user_prompt: str, model: str) -> str | No
     combined = f"{system_prompt[:400]}\n\n{user_prompt}"
     encoded  = urllib.parse.quote(combined[:800], safe="")
     url      = _GET_URL.format(prompt=encoded)
-    params   = {"model": model, "seed": "42", "nologo": "true"}
+    params   = {"model": model, "seed": str(random.randint(0, 2**31 - 1)), "nologo": "true"}
     async with httpx.AsyncClient(timeout=90) as c:
         resp = await c.get(url, params=params)
         if resp.status_code in (404, 429, 422):
@@ -70,7 +74,7 @@ async def _try_get(system_prompt: str, user_prompt: str, model: str) -> str | No
         return text if len(text) > 10 else None
 
 
-async def generate(system_prompt: str, user_prompt: str) -> str:
+async def generate(system_prompt: str, user_prompt: str, temperature: float = 0.9) -> str:
     last_err: Exception | None = None
     rate_limited = False
 
@@ -81,7 +85,7 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
             rate_limited = False
         try:
             # 1. Try POST (preferred — full prompt, proper JSON)
-            text = await _try_post(system_prompt, user_prompt, model)
+            text = await _try_post(system_prompt, user_prompt, model, temperature=temperature)
             if text == _RATE_LIMITED:
                 rate_limited = True
             elif text:

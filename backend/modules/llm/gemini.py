@@ -32,11 +32,11 @@ def _url(model: str) -> str:
     )
 
 
-async def _call(api_key: str, system_prompt: str, user_prompt: str) -> str:
+async def _call(api_key: str, system_prompt: str, user_prompt: str, temperature: float = 0.9) -> str:
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"parts": [{"text": user_prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 8000},
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": 8000},
     }
     last_exc: Exception | None = None
     async with httpx.AsyncClient(timeout=60) as client:
@@ -64,7 +64,7 @@ async def _call(api_key: str, system_prompt: str, user_prompt: str) -> str:
     raise last_exc or RuntimeError("All Gemini models failed")
 
 
-async def generate(system_prompt: str, user_prompt: str) -> str:
+async def generate(system_prompt: str, user_prompt: str, temperature: float = 0.9) -> str:
     primary = await get_key("gemini")
     backup  = await get_key("gemini_2")
 
@@ -74,7 +74,7 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
     # Try primary key
     if primary:
         try:
-            return await _call(primary, system_prompt, user_prompt)
+            return await _call(primary, system_prompt, user_prompt, temperature=temperature)
         except httpx.HTTPStatusError as exc:
             # 429 = quota / rate limit — log and failover to backup key
             if exc.response.status_code == 429 and backup:
@@ -93,4 +93,4 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
                 raise
 
     # Failover to backup key
-    return await _call(backup, system_prompt, user_prompt)
+    return await _call(backup, system_prompt, user_prompt, temperature=temperature)

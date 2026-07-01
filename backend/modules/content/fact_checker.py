@@ -121,7 +121,9 @@ async def _run_once(script: str, pillar: str, pass_num: int, max_retries: int) -
     user_prompt = _build_user_prompt(script, pillar)
 
     for attempt in range(1, max_retries + 1):
-        raw = await llm_router.generate(FACT_CHECK_SYSTEM, user_prompt)
+        # Low temperature: fact-checking needs consistent JSON schema adherence,
+        # not creative variation. 0.5 reduces hallucination on structured output.
+        raw = await llm_router.generate(FACT_CHECK_SYSTEM, user_prompt, temperature=0.5)
         raw = _strip_fences(raw)
 
         try:
