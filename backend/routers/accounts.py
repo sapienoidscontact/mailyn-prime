@@ -2,6 +2,7 @@
 Accounts router — CRUD for multi-account management + per-account Instagram auth.
 """
 import secrets
+import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -35,8 +36,29 @@ _GRAPH        = "https://graph.facebook.com/v19.0"
 _BASE_REDIRECT = "http://localhost:8765/api/accounts/auth/callback"
 _SCOPES       = "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,business_management"
 
-# In-memory pending OAuth states: state_token → account_id
-_pending: dict[str, int] = {}
+# In-memory pending OAuth states: state_token → (account_id, created_epoch)
+# TTL of 10 minutes prevents unbounded growth if flows are abandoned.
+_pending: dict[str, tuple[int, float]] = {}
+_PENDING_TTL = 600  # seconds
+
+
+def _pending_set(state: str, account_id: int) -> None:
+    _pending[state] = (account_id, time.monotonic())
+
+
+def _pending_pop(state: str) -> int | None:
+    now = time.monotonic()
+    # Evict expired entries opportunistically
+    expired = [k for k, (_, ts) in _pending.items() if now - ts > _PENDING_TTL]
+    for k in expired:
+        del _pending[k]
+    entry = _pending.pop(state, None)
+    if entry is None:
+        return None
+    account_id, ts = entry
+    if now - ts > _PENDING_TTL:
+        return None  # expired
+    return account_id
 
 
 # ── Request models ────────────────────────────────────────────────────────────
@@ -348,7 +370,7 @@ async def get_auth_url(account_id: int):
         raise HTTPException(status_code=400, detail="fb_app_id not configured — add it in API Keys first")
 
     state = secrets.token_urlsafe(16)
-    _pending[state] = account_id
+    _pending_set(state, account_id)
 
     url = (
         f"https://www.facebook.com/dialog/oauth"
@@ -367,7 +389,7 @@ async def auth_callback(request: Request):
     code       = params.get("code")
     state      = params.get("state")
     error      = params.get("error")
-    account_id = _pending.pop(state, None) if state else None
+    account_id = _pending_pop(state) if state else None
 
     def _html(title: str, body: str, ok: bool = True) -> HTMLResponse:
         color = "#059669" if ok else "#dc2626"

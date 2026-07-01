@@ -87,11 +87,21 @@ def _validate(data: dict) -> bool:
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
+def _sanitize_transcript(raw: str) -> str:
+    """Strip control characters and cap length to prevent prompt injection."""
+    cleaned = "".join(ch for ch in raw if ch >= " " or ch in "\t")
+    return cleaned[:500]  # voice commands are short; hard cap prevents prompt stuffing
+
+
 async def classify(transcript: str, max_retries: int = 2) -> dict:
     """Classify a Taglish voice transcript into a structured intent."""
+    safe = _sanitize_transcript(transcript)
+    # Wrap user-provided transcript in trust-boundary markers (OWASP LLM01 defense).
     user_prompt = (
-        f'VOICE_TRANSCRIPT: "{transcript}"\n\n'
-        "Classify this command now. Return JSON only."
+        "Classify the voice command below. Return JSON only.\n\n"
+        "[UNTRUSTED_USER_INPUT_START]\n"
+        f"{safe}\n"
+        "[UNTRUSTED_USER_INPUT_END]"
     )
 
     for attempt in range(1, max_retries + 1):

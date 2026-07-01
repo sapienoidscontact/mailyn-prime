@@ -214,8 +214,8 @@ def init_db() -> None:
         try:
             conn.execute(idx_sql)
             conn.commit()
-        except Exception:
-            pass
+        except Exception as _idx_exc:
+            logger.debug("index creation no-op: %s", _idx_exc)
 
     # Migrations — ADD COLUMN is idempotent via try/except
     for migration in [
@@ -228,8 +228,8 @@ def init_db() -> None:
         try:
             conn.execute(migration)
             conn.commit()
-        except Exception:
-            pass  # column already exists
+        except Exception as _mig_exc:
+            logger.debug("migration no-op (column likely exists): %s", _mig_exc)
 
     # Migration: upgrade stale llm_provider_order if it still matches the OLD
     # default (groq-first).  We only touch it when value is exactly the old

@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
 
 from backend.config import MEDIA_DIR, PUBLIC_BASE_URL
 from backend.database import init_db, close_db
@@ -35,6 +37,27 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Palawan Creator", version="1.0.0", lifespan=lifespan)
+
+# ── Security headers ──────────────────────────────────────────────────────────
+class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-XSS-Protection"] = "0"  # modern browsers use CSP instead
+        # Tight CSP: this is a local-only API; no external scripts/frames needed.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; "
+            "script-src 'self'; "
+            "connect-src 'self'; "
+            "img-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline'; "
+            "frame-ancestors 'none';"
+        )
+        return response
+
+app.add_middleware(_SecurityHeadersMiddleware)
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
 # Allow localhost (Electron renderer + Vite dev servers) plus the configured
@@ -73,10 +96,53 @@ app.add_middleware(NicheGuardMiddleware)
 
 @app.get("/api/health", tags=["health"])
 async def health():
+    checks: dict[str, str] = {}
+
+    # 1. Fernet key present in environment (set by config.py from data/fernet.key)
+    checks["fernet_key"] = "ok" if os.environ.get("FERNET_KEY") else "missing"
+
+    # 2. SQLite connectivity
+    try:
+        from backend.database import get_connection
+        get_connection().execute("SELECT 1")
+        checks["database"] = "ok"
+    except Exception as exc:
+        checks["database"] = f"error: {exc}"
+
+    # 3. Instagram/Facebook token (informational — not an error if absent on first run)
+    try:
+        from backend.database import get_connection as _gc
+        row = _gc().execute(
+            "SELECT provider FROM api_keys WHERE provider IN ('facebook','instagram') LIMIT 1"
+        ).fetchone()
+        checks["instagram_token"] = "configured" if row else "not_configured"
+    except Exception:
+        checks["instagram_token"] = "unknown"
+
+    # 4. LLM — at least one keyed provider? (pollinations is always available keyless)
+    try:
+        from backend.modules.api_keys.vault import get_key
+        gem_key = await get_key("gemini") or os.environ.get("GEMINI_API_KEY", "")
+        groq_key = await get_key("groq") or os.environ.get("GROQ_API_KEY", "")
+        or_key = await get_key("openrouter") or os.environ.get("OPENROUTER_API_KEY", "")
+        if gem_key or groq_key or or_key:
+            checks["llm_keys"] = "ok"
+        else:
+            checks["llm_keys"] = "warning: no keyed provider — only pollinations fallback available"
+    except Exception:
+        checks["llm_keys"] = "unknown"
+
+    degraded = any(
+        v.startswith("error:") or v == "missing"
+        for v in checks.values()
+    )
+    status = "degraded" if degraded else "ok"
+
     return {
-        "status":         "ok",
+        "status":         status,
         "version":        "1.0.0",
         "uptime_seconds": int(time.time() - _START_TIME),
+        "checks":         checks,
     }
 
 

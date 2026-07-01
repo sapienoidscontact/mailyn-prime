@@ -52,3 +52,6 @@ desktop.ini
 # Logs
 *.log
 logs/
+uvicorn*.log
+backend.log
+debug.log

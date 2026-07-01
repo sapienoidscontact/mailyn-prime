@@ -9,6 +9,11 @@ from backend.database import get_connection
 
 logger = logging.getLogger(__name__)
 
+# Actions that write to external systems or trigger irreversible pipeline runs.
+# These require an explicit "confirm" message from the client before execution
+# (EU AI Act Art.14 / OWASP ASI HITL requirement for consequential agentic actions).
+_HITL_REQUIRED = frozenset({"post_now", "generate_content", "start_automation"})
+
 
 def _log_interaction(transcript: str, intent: str, response_hint: str) -> None:
     try:
@@ -78,11 +83,41 @@ async def handle_voice_ws(websocket: WebSocket) -> None:
                     _log_interaction(transcript, intent_result.get("intent", "?"), response_hint)
                     continue
 
-                # Step 4: dispatch the action
+                # Step 4: HITL gate — consequential write/trigger actions need
+                # explicit user confirmation before the pipeline fires.
+                action = intent_result.get("action", "")
+                if action in _HITL_REQUIRED:
+                    confirm_q = f"Sigurado ka? I-{action.replace('_', ' ')} na ngayon?"
+                    await _send_json(websocket, "confirmation_required", {
+                        "action":   action,
+                        "question": confirm_q,
+                    })
+                    audio = await text_to_audio(confirm_q)
+                    if audio:
+                        await websocket.send_bytes(audio)
+
+                    # Wait for a single confirm/cancel reply
+                    try:
+                        confirm_raw = await websocket.receive_text()
+                        confirm_msg = json.loads(confirm_raw)
+                    except (json.JSONDecodeError, WebSocketDisconnect):
+                        _log_interaction(transcript, action, "confirmation_cancelled")
+                        continue
+
+                    if confirm_msg.get("type") != "confirm" or not confirm_msg.get("confirmed"):
+                        cancel_msg = "Sige, hindi na itutuloy."
+                        await _send_json(websocket, "action_cancelled", {"action": action})
+                        audio = await text_to_audio(cancel_msg)
+                        if audio:
+                            await websocket.send_bytes(audio)
+                        _log_interaction(transcript, action, "cancelled_by_user")
+                        continue
+
+                # Step 5: dispatch the (confirmed) action
                 action_result = await dispatch(intent_result)
                 await _send_json(websocket, "action_result", action_result)
 
-                # Step 5: speak the Tagalog confirmation
+                # Step 6: speak the Tagalog confirmation
                 if response_hint:
                     audio = await text_to_audio(response_hint)
                     if audio:

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException, WebSocket
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from backend.modules.voice_assistant.listener import handle_voice_ws
 from backend.modules.voice_assistant.responder import text_to_audio, text_to_audio_with_timestamps
@@ -16,10 +16,19 @@ async def voice_websocket(websocket: WebSocket):
 
 # ── Request schemas ───────────────────────────────────────────────────────────
 
+_TTS_MAX_CHARS = 2000  # edge-tts is a free Microsoft service; cap abuse
+
 class TTSRequest(BaseModel):
     text:               str
     voice:              str = "en-US-JennyNeural"
     return_timestamps:  bool = False
+
+    @field_validator("text")
+    @classmethod
+    def _cap_text(cls, v: str) -> str:
+        if len(v) > _TTS_MAX_CHARS:
+            raise ValueError(f"TTS text exceeds {_TTS_MAX_CHARS} character limit")
+        return v
 
 
 class ClassifyRequest(BaseModel):

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 from backend.modules.niche.manager import get_active_niche, set_niche, list_niches
+from backend.config import NICHE_LOCK_PASSWORD
 
 router = APIRouter(prefix="/api/niche", tags=["niche"])
 
@@ -18,6 +19,12 @@ async def get_niche():
 @router.get("/history")
 async def get_history():
     return list_niches()
+
+
+@router.get("/lock-info")
+async def get_lock_info():
+    """Return the current niche-lock password so the user can copy it from Settings."""
+    return {"niche_lock_password": NICHE_LOCK_PASSWORD}
 
 
 @router.put("/")

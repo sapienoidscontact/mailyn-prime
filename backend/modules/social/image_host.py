@@ -8,6 +8,7 @@ Priority for every upload:
 catbox.moe limits: 200 MB per file, no rate limit documented.
 A 60-second 1080×1920 H.264 Reel at CRF 23 is typically 15-50 MB — well within limits.
 """
+import asyncio
 import logging
 import mimetypes
 import os
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 _CATBOX_URL = "https://catbox.moe/user/api.php"
 _CATBOX_TIMEOUT = 120   # seconds — large video uploads can take a while
+_CATBOX_MAX_RETRIES = 3
+_CATBOX_RETRY_BASE_S = 5  # first retry delay; doubles each attempt
 
 
 def _self_hosted_url(path: Path) -> str | None:
@@ -37,21 +40,43 @@ def _self_hosted_url(path: Path) -> str | None:
 
 
 async def _catbox_upload(path: Path, mime: str) -> str:
-    """Upload any file to catbox.moe and return the public URL."""
+    """Upload any file to catbox.moe and return the public URL.
+
+    Retries up to _CATBOX_MAX_RETRIES times with exponential backoff on
+    transient failures (network errors, 5xx responses).
+    """
     logger.info("media_host: uploading %s (%s) to catbox.moe", path.name, mime)
-    async with httpx.AsyncClient(timeout=_CATBOX_TIMEOUT) as client:
-        with open(path, "rb") as f:
-            resp = await client.post(
-                _CATBOX_URL,
-                data={"reqtype": "fileupload"},
-                files={"fileToUpload": (path.name, f, mime)},
-            )
-        resp.raise_for_status()
-        url = resp.text.strip()
-    if not url.startswith("http"):
-        raise RuntimeError(f"Unexpected catbox.moe response: {url!r}")
-    logger.info("media_host: catbox URL → %s", url)
-    return url
+    last_exc: Exception | None = None
+    for attempt in range(1, _CATBOX_MAX_RETRIES + 1):
+        try:
+            async with httpx.AsyncClient(timeout=_CATBOX_TIMEOUT) as client:
+                with open(path, "rb") as f:
+                    resp = await client.post(
+                        _CATBOX_URL,
+                        data={"reqtype": "fileupload"},
+                        files={"fileToUpload": (path.name, f, mime)},
+                    )
+                resp.raise_for_status()
+                url = resp.text.strip()
+            if not url.startswith("http"):
+                raise RuntimeError(f"Unexpected catbox.moe response: {url!r}")
+            logger.info("media_host: catbox URL → %s (attempt %d)", url, attempt)
+            return url
+        except Exception as exc:
+            last_exc = exc
+            if attempt < _CATBOX_MAX_RETRIES:
+                delay = _CATBOX_RETRY_BASE_S * (2 ** (attempt - 1))
+                logger.warning(
+                    "media_host: catbox.moe attempt %d/%d failed (%s), retrying in %ds",
+                    attempt, _CATBOX_MAX_RETRIES, exc, delay,
+                )
+                await asyncio.sleep(delay)
+            else:
+                logger.error(
+                    "media_host: catbox.moe failed after %d attempts: %s",
+                    _CATBOX_MAX_RETRIES, exc,
+                )
+    raise RuntimeError(f"catbox.moe upload failed after {_CATBOX_MAX_RETRIES} attempts: {last_exc}")
 
 
 async def upload_for_instagram(path: Path, mime: str | None = None) -> str:

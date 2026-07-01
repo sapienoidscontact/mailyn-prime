@@ -43,7 +43,31 @@ CLIPS_DIR = DATA_DIR / 'clips'
 
 DEFAULT_NICHE = ""
 
-NICHE_LOCK_PASSWORD = os.environ.get("NICHE_LOCK_PASSWORD", "7222")
+# Niche-lock password — guards PUT /api/niche against accidental changes.
+# If the caller provides NICHE_LOCK_PASSWORD via env var, use it.
+# Otherwise auto-generate a random 32-char token on first run and persist it
+# to DATA_DIR/niche_lock.key (same pattern as FERNET_KEY).
+# Never ships with a published default — the old "7222" default is gone.
+def _load_niche_password() -> str:
+    explicit = os.environ.get("NICHE_LOCK_PASSWORD", "")
+    if explicit:
+        return explicit
+    _pw_file = DATA_DIR / "niche_lock.key"
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if _pw_file.exists():
+            pw = _pw_file.read_text().strip()
+            if pw:
+                return pw
+        import secrets as _secrets
+        pw = _secrets.token_urlsafe(24)
+        _pw_file.write_text(pw)
+        return pw
+    except Exception:
+        import secrets as _secrets
+        return _secrets.token_urlsafe(24)
+
+NICHE_LOCK_PASSWORD = _load_niche_password()
 
 TTS_VOICE = "en-US-JennyNeural"
 

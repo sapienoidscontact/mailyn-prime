@@ -18,6 +18,7 @@ To increase parallelism on a workstation / server with many cores, raise
 _FFMPEG_WORKERS via the FFMPEG_WORKERS environment variable:
     FFMPEG_WORKERS=2 python -m uvicorn backend.main:app
 """
+import atexit
 import asyncio
 import logging
 import os
@@ -45,6 +46,11 @@ _pool = ThreadPoolExecutor(
     max_workers=_FFMPEG_WORKERS,
     thread_name_prefix="ffmpeg",
 )
+atexit.register(_pool.shutdown, wait=False)
+
+# 5 minutes per FFmpeg job is generous; a runaway process would block the pool
+# indefinitely without this guard (consumer hardware, single-worker pool).
+_FFMPEG_TIMEOUT_S = int(os.environ.get("FFMPEG_TIMEOUT_S", "300"))
 
 
 async def run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
@@ -62,11 +68,17 @@ async def run_ffmpeg(cmd: list[str]) -> tuple[int, bytes]:
     loop = asyncio.get_running_loop()
 
     def _sync() -> tuple[int, bytes]:
-        result = subprocess.run(
-            resolved,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-        return result.returncode, result.stderr
+        try:
+            result = subprocess.run(
+                resolved,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=_FFMPEG_TIMEOUT_S,
+            )
+            return result.returncode, result.stderr
+        except subprocess.TimeoutExpired as exc:
+            logger.error("ffmpeg timed out after %ds: %s", _FFMPEG_TIMEOUT_S, resolved[:3])
+            exc.kill()
+            return 1, f"ffmpeg timeout ({_FFMPEG_TIMEOUT_S}s)".encode()
 
     return await loop.run_in_executor(_pool, _sync)

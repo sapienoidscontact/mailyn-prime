@@ -208,6 +208,19 @@ async def set_provider_order(req: ProviderOrderRequest):
     return {"order": llm_router.get_current_order()}
 
 
+@router.get("/usage")
+async def get_llm_usage():
+    """Per-provider call counts since last restart (advisory free-tier monitoring)."""
+    return llm_router.get_usage_counts()
+
+
+@router.post("/usage/reset")
+async def reset_llm_usage():
+    """Reset in-memory LLM call counters."""
+    llm_router.reset_usage_counts()
+    return {"status": "reset"}
+
+
 @router.post("/providers/test/{provider}")
 async def test_provider(provider: str):
     """Test a single LLM provider with a simple prompt."""

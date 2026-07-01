@@ -14,6 +14,7 @@ Default order rationale:
                   Quality varies; used only when all keyed providers fail.
 """
 import logging
+import threading
 import time
 from backend.modules.llm import gemini, groq, openrouter, pollinations
 
@@ -27,6 +28,36 @@ _ALL_PROVIDERS = {
 }
 
 _DEFAULT_ORDER = ["gemini", "groq", "openrouter", "pollinations"]
+
+# ── In-memory call counters ───────────────────────────────────────────────────
+# Lightweight per-provider counters so the operator can see how close they are
+# to free-tier RPM/RPD limits without any external monitoring dependency.
+# Counters reset on process restart (intentional — they are advisory only).
+_count_lock = threading.Lock()
+_call_counts: dict[str, int] = {p: 0 for p in _ALL_PROVIDERS}
+_fail_counts: dict[str, int] = {p: 0 for p in _ALL_PROVIDERS}
+_count_reset_ts: float = time.time()
+
+
+def get_usage_counts() -> dict:
+    with _count_lock:
+        return {
+            "reset_at":   _count_reset_ts,
+            "uptime_s":   int(time.time() - _count_reset_ts),
+            "providers":  {
+                p: {"calls": _call_counts[p], "failures": _fail_counts[p]}
+                for p in _ALL_PROVIDERS
+            },
+        }
+
+
+def reset_usage_counts() -> None:
+    global _count_reset_ts
+    with _count_lock:
+        for p in _ALL_PROVIDERS:
+            _call_counts[p] = 0
+            _fail_counts[p] = 0
+        _count_reset_ts = time.time()
 
 # ── TTL cache for provider order ──────────────────────────────────────────────
 # The provider order lives in the DB settings table and almost never changes
@@ -88,9 +119,13 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
         try:
             result = await fn(system_prompt, user_prompt)
             logger.info("llm_provider=%s status=ok", name)
+            with _count_lock:
+                _call_counts[name] += 1
             return result
         except Exception as exc:
             logger.warning("llm_provider=%s status=fail error=%s", name, exc)
+            with _count_lock:
+                _fail_counts[name] += 1
             last_error = exc
 
     raise RuntimeError(f"All LLM providers failed. Last: {last_error}")
