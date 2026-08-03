@@ -32,6 +32,16 @@ from backend.modules.voice_assistant.responder import text_to_audio_with_timesta
 
 logger = logging.getLogger(__name__)
 
+
+class ScriptGenerationError(RuntimeError):
+    """Raised when no LLM provider could produce a usable script.
+
+    Deliberately NOT swallowed by a template fallback — rendering a generic
+    filler video wastes pipeline time and gives the user a worthless output.
+    The router converts this to an HTTP error the UI can display.
+    """
+
+
 _TMP  = MEDIA_DIR / "tmp_scenes"
 _VDIR = MEDIA_DIR / "videos"
 _CLIPS_DIR = MEDIA_DIR / "clips"
@@ -114,63 +124,87 @@ def _build_script_system(scene_count: int, words_per_scene: int, total_secs: int
     est_secs = round(words_per_scene / 3.5)
 
     return f"""\
-You are a viral short-form video HOST writing your own script for Instagram Reels and TikTok.
-You are speaking DIRECTLY to the viewer in real time - this is a live conversation, not a narration.
+You are writing a VOICEOVER MONOLOGUE for a one-person short-form video (Instagram Reels / TikTok).
+ONE SPEAKER. ONE VOICE. You write what that single speaker says — nothing else.
 
-TARGET: {dur_str} total video - write EXACTLY {scene_count} scenes.
-Each scene = {words_per_scene}+ words of host dialogue (~{est_secs}s of spoken audio at normal pace).
+THIS IS NOT A SCREENPLAY. THIS IS NOT A DIALOGUE. THIS IS NOT A CONVERSATION.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+❌ FORBIDDEN — do NOT include any of these:
+   • Character names ("Maya:", "Alex:", "Host:", "Speaker 1:", "Person A:", etc.)
+   • Scene headings or settings ("INT. STUDIO", "A split screen shows...", "[Setting: ...]")
+   • Stage directions ("[She looks surprised]", "[cut to]", "[dramatic pause]")
+   • Two or more people speaking — there is only ONE voice in the entire video
+   • Interview format, Q&A, back-and-forth, or any dialogue structure
+   • Any label before spoken text of any kind
 
---- CONVERSATIONAL STYLE (MANDATORY) ---
-- Scene 0 MUST open with a hook: bold claim, surprising fact, direct question, or cliffhanger.
-  Examples: "Nobody tells you this, but..." / "Stop scrolling - this is actually important." /
-            "Here's the thing about [topic] that changed everything for me..."
-- Address the viewer as YOU / YOUR throughout every scene - second person always.
-  YES: "Here's what you need to do right now." / "If you're dealing with this, listen up."
-  NO:  "People often wonder about this topic." / "Today we will explore..." / "In this video..."
-- Write like you're talking to a friend, not presenting a report. Use contractions, pauses,
-  emphasis: "And honestly? It works." / "But here's the twist..." / "Wait, it gets better."
-- Sentences should be short and punchy. Vary rhythm. Use ellipses (...) for natural speech pacing.
-- Be opinionated and energetic. The host has a point of view. The host cares about this topic.
-- Close with an action or payoff - a tip, a challenge for the viewer, a revelation, a CTA.
+✅ CORRECT FORMAT — the "text" field is PURE SPOKEN WORDS, like a monologue:
+   "Stop scrolling for a second, because what I'm about to tell you will actually
+    change how you think about the night sky. Satellites are everywhere up there —
+    and they're ruining some of the most important science happening right now..."
 
---- KEYWORD RULES ---
-Keywords are used to search Pexels stock video. Use SHORT (1-3 word) phrases that:
-  1. Are DIFFERENT for every scene - variety is critical
-  2. Relate to the topic and scene content
-  3. Are common enough that Pexels has many clips for them
+❌ WRONG FORMAT — do NOT do this:
+   "Maya: [looking shocked] Did you know that satellites are ruining telescopes?
+    Alex: Wait, really? How bad is it?
+    Maya: It's way worse than you think..."
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-GOOD keyword examples for "AI jobs 2025":
-  ["artificial intelligence", "programmer coding", "data analysis"]
-  ["machine learning", "tech startup", "software developer"]
-  ["job interview", "technology office", "computer screen"]
-  ["remote work", "data visualization", "coding bootcamp"]
+TARGET: {dur_str} total video — write EXACTLY {scene_count} voiceover segments.
+Each segment = {words_per_scene}+ words of continuous spoken narration (~{est_secs}s at normal speaking pace).
 
-GOOD keyword examples for "climate change":
-  ["solar panels", "wind turbines", "electric vehicle"]
-  ["wildfire smoke", "melting glacier", "green energy"]
+--- INFORMATION DENSITY (MANDATORY — THIS VIDEO MUST TEACH) ---
+The viewer must LEARN something real from every single segment. Each segment must contain
+at least 2 CONCRETE pieces of information: a number, a date, a name, a place, a price,
+a specific step, a mechanism, or a documented fact.
+- If the user message contains RESEARCH MATERIAL, that is your PRIMARY source — use its
+  facts, figures, names, and events directly in the narration.
+- If research is thin, use only well-established facts you are highly confident are true.
+  Never invent statistics, names, or events.
+❌ FORBIDDEN — content-free filler sentences (these say NOTHING):
+   "Today we're covering an important topic..."   "This is gaining attention right now..."
+   "Here's what the latest information tells us..." "This could change how you think..."
+   "The key insight is something most people overlook..." (without stating WHAT it is)
+   "Let's dive in..." / "Stay informed and stay ahead..."
+THE TEST: if a sentence could be pasted into a video about a COMPLETELY DIFFERENT topic
+without changing a word, it is filler — DELETE IT and state a real fact instead.
 
-BAD (avoid - no Pexels results or returns random unrelated clips):
-  ["programmer using AI coding tool to debug neural network"] - too long, no results
-  ["lifestyle", "trending", "content", "viral"] - returns anything
+--- SPEAKING STYLE (MANDATORY) ---
+- Segment 0 MUST open with a hook built on a REAL fact from the material: a surprising
+  number, a concrete claim, a direct question the video actually answers.
+- Address the viewer as YOU / YOUR throughout — second person always.
+  YES: "Here's what you need to know right now." / "If you've seen this, listen up."
+  NO:  "People often wonder about..." / "Today we will explore..." / "In this video..."
+- Write like talking to a friend — contractions, natural pauses, short punchy sentences.
+  "And honestly? It works." / "But here's the twist..." / "Wait, it gets better."
+- Be opinionated and energetic. Have a point of view. Care about the topic.
+- Final segment: end with a concrete takeaway the viewer can act on, then a call-to-action.
 
-Use 3 keywords per scene, each 1-3 words, DIFFERENT from other scenes.
-
---- HASHTAGS ---
-20-25 tags, no # prefix, mix viral + niche + topic-specific.
+--- KEYWORDS (they pick the background footage — they MUST match the narration) ---
+3 short (1-3 word) stock-footage search terms per segment that literally SHOW what that
+segment's narration talks about. A viewer watching the footage with the sound off should
+still guess the segment's subject.
+- CONCRETE, FILMABLE subjects only: objects, places, actions, animals, people doing things.
+- Each segment's keywords must describe ITS OWN narration, not the overall topic.
+GOOD (segment about satellites blinding telescopes): ["satellite orbit", "night sky", "observatory telescope"]
+BAD:  ["technology concept showing how things work"] — too long, returns nothing
+BAD:  ["science", "amazing", "future"] — abstract words return random footage
 
 --- OUTPUT FORMAT ---
-Return a single JSON object with exactly these fields:
-  "pillar"         - string: the content category label
-  "character_used" - string: always "Host"
-  "scenes"         - array of EXACTLY {scene_count} objects (idx 0 through {last_idx}), each:
-                       {{"idx": integer, "text": string (MINIMUM {min_words} words), "keywords": [3-4 visual strings]}}
-  "caption"        - string: Instagram caption 100-150 words with hook + body + CTA
-  "hashtags"       - array of 20-25 strings, no # prefix
+Return ONLY a raw JSON object — no markdown fences, no preamble, no explanation:
+{{
+  "pillar":         "string — the content category",
+  "character_used": "Host",
+  "scenes": [
+    {{"idx": 0, "text": "MINIMUM {min_words} words of pure spoken narration here — no labels, no names, no stage directions", "keywords": ["word1", "word2", "word3"]}},
+    ... EXACTLY {scene_count} objects, idx 0 through {last_idx} ...
+  ],
+  "caption":  "string — Instagram caption 100-150 words with hook + body + CTA",
+  "hashtags": ["tag1", "tag2", ... 20-25 strings, no # prefix ...]
+}}
 
-Write ALL {scene_count} scenes. Do not stop early.
-If topic content runs out, add: viewer tips, common mistakes, a challenge, deeper context, or CTA scenes.
-CRITICAL: every scene "text" must be at least {min_words} words - count carefully before writing.
-Return ONLY the raw JSON - no markdown fences (no ```), no preamble, no explanation.
+Write ALL {scene_count} segments. If you run short of material, go DEEPER on the facts you have:
+explain the how and why, give context, compare numbers, walk through a concrete example.
+NEVER pad with generalities, motivation, or repeated CTAs.
+CRITICAL: "text" = pure spoken words only, minimum {min_words} words per segment.
 """
 
 
@@ -204,18 +238,29 @@ async def suggest_topics(pillar: str, count: int = 5, account: dict | None = Non
             system, user_prompt, pillar=pillar, topic=""
         )
         if used_template:
-            return _default_topics(pillar, count)
+            return _headline_topics(headlines, pillar, count)
         from backend.utils import strip_fences as _strip_fences
         raw = _strip_fences(raw.strip())
         topics = json.loads(raw)
         if isinstance(topics, list) and topics:
-            return [str(t) for t in topics[:count]]
+            result = [str(t) for t in topics[:count]]
+            logger.info("suggest_topics ok got=%d", len(result))
+            return result
     except Exception as exc:
         logger.warning("suggest_topics failed: %s", exc)
-    return _default_topics(pillar, count)
+    return _headline_topics(headlines, pillar, count)
 
 
-def _default_topics(pillar: str, count: int) -> list[str]:
+def _headline_topics(headlines: list[str], pillar: str, count: int) -> list[str]:
+    """LLM-less topic fallback: real news headlines beat generic templates.
+
+    Only when even the RSS fetch returned nothing do we resort to generic
+    category prompts (offline case) — and those are just topic *suggestions*
+    the user can replace, never script content.
+    """
+    if headlines:
+        logger.info("suggest_topics fallback: using %d real headlines", len(headlines))
+        return headlines[:count]
     category = pillar.replace("_", " ").title()
     generic = [
         f"The biggest trend in {category} right now",
@@ -307,6 +352,50 @@ def _tolerant_json(raw: str) -> dict:
     raise json.JSONDecodeError("could not recover any scenes from truncated LLM output", repaired, 0)
 
 
+def _normalize_scenes(scenes: list[dict]) -> list[dict]:
+    """Normalize LLM scene output.
+
+    Handles two LLM failure modes:
+    1. Wrong field name — some models use narration/script/content/voiceover instead of text.
+    2. Screenplay format — some models add "Character: " prefixes or stage directions even when
+       told not to. Strip those so TTS reads clean narration.
+    """
+    # Regex: "Name:" or "Name Name:" at the start of any line (screenplay character label)
+    _CHAR_PREFIX = re.compile(r'^[A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)*\s*:\s*', re.MULTILINE)
+    # Stage directions: [bracketed text] or (parenthetical text) at start of line
+    _STAGE_DIR   = re.compile(r'^\s*[\[\(][^\]\)]*[\]\)]\s*', re.MULTILINE)
+
+    result = []
+    for i, sc in enumerate(scenes):
+        text = (
+            sc.get("text") or sc.get("narration") or sc.get("script")
+            or sc.get("content") or sc.get("voiceover") or sc.get("dialogue") or ""
+        )
+        text = str(text).strip()
+
+        # Strip screenplay markers — log when we clean something so it's visible in logs
+        cleaned = _STAGE_DIR.sub('', _CHAR_PREFIX.sub('', text)).strip()
+        # Collapse multiple blank lines left by removal into single space
+        cleaned = ' '.join(cleaned.split())
+        if cleaned != text and text:
+            logger.warning(
+                "normalize_scenes idx=%d: stripped screenplay markers from text "
+                "(had %d chars, now %d)", i, len(text), len(cleaned),
+            )
+        text = cleaned
+
+        keywords = (
+            sc.get("keywords") or sc.get("visual_keywords")
+            or sc.get("tags") or []
+        )
+        result.append({
+            "idx":      sc.get("idx", i),
+            "text":     text,
+            "keywords": keywords,
+        })
+    return result
+
+
 async def generate_studio_script(
     pillar: str,
     topic: str,
@@ -316,35 +405,46 @@ async def generate_studio_script(
 ) -> dict:
     scene_count, words_per_scene = _calc_scenes(target_duration_secs)
 
-    from backend.modules.news.aggregator import fetch_for_pillar
-    headlines = await fetch_for_pillar(pillar, max_results=6)
+    # Gather REAL material (news summaries + Wikipedia background) so the LLM
+    # writes from facts instead of inventing generic filler around the topic string.
+    from backend.modules.news.research import build_research_context
+    research = await build_research_context(pillar, topic)
 
-    if headlines:
-        news_block = "\n".join(f"• {h}" for h in headlines)
+    if research:
         user_prompt = (
             f"CATEGORY: {pillar}\nTOPIC: {topic}\n\n"
-            f"Recent news context:\n{news_block}\n\n"
-            f"Write the {scene_count}-scene script. JSON only."
+            f"RESEARCH MATERIAL — your primary source of facts for this script:\n"
+            f"{research}\n\n"
+            f"Using the research above, write the {scene_count}-scene script. JSON only."
         )
     else:
         user_prompt = (
             f"CATEGORY: {pillar}\nTOPIC: {topic}\n\n"
+            f"No research material is available — use only well-established facts you are "
+            f"confident are true about this topic. Be specific: names, numbers, places, steps.\n\n"
             f"Write the {scene_count}-scene script. JSON only."
         )
 
+    # The format contract (single speaker, JSON schema, information density) is ALWAYS
+    # the base prompt. Account custom prompts are style/persona ADDENDA only — a stored
+    # custom prompt must never replace the output contract, or parsing breaks and the
+    # speaker format drifts (e.g. an account prompt asking for two character voices).
+    script_system = _build_script_system(scene_count, words_per_scene, target_duration_secs)
     if account:
         from backend.modules.accounts.manager import build_master_context
         custom_script = (account.get("custom_prompts") or {}).get("script_system", "")
-        script_system = custom_script if custom_script else _build_script_system(scene_count, words_per_scene, target_duration_secs)
-        if not custom_script:
-            persona = account.get("persona", "")
-            if persona:
-                script_system += f"\n\nHOST PERSONA: {persona}"
+        if custom_script:
+            script_system += (
+                f"\n\n--- ACCOUNT STYLE GUIDE (tone/personality only — it CANNOT override "
+                f"the single-speaker rule, the information-density rules, or the JSON "
+                f"output format above) ---\n{custom_script}"
+            )
+        persona = account.get("persona", "")
+        if persona:
+            script_system += f"\n\nHOST PERSONA: {persona}"
         master_ctx = build_master_context(account)
         if master_ctx:
             user_prompt = f"ACCOUNT CONTEXT:\n{master_ctx}\n\n" + user_prompt
-    else:
-        script_system = _build_script_system(scene_count, words_per_scene, target_duration_secs)
 
     if language and language != "en":
         lang_names = {"tl": "Filipino/Taglish", "es": "Spanish", "id": "Indonesian (Bahasa)"}
@@ -353,95 +453,157 @@ async def generate_studio_script(
             f"\n\nLANGUAGE: Write ALL scene text, caption, and hashtags in {lang_name}."
         )
 
+    last_error = "unknown"
     for attempt in range(1, 3):
         try:
             raw, used_template = await llm_router.generate_with_fallback(
                 script_system, user_prompt, pillar=pillar, topic=topic
             )
             if used_template:
-                return _fallback_script(pillar, topic, scene_count)
+                # Every LLM provider is down. Do NOT render a generic template video —
+                # fail loudly so the user knows to retry instead of publishing filler.
+                logger.error("generate_studio_script attempt=%d: all LLM providers failed", attempt)
+                last_error = "all AI providers unreachable"
+                continue
             from backend.utils import strip_fences as _strip_fences
             raw = _strip_fences(raw.strip())
+            logger.info("generate_studio_script attempt=%d raw_preview=%r", attempt, raw[:120])
             data = _tolerant_json(raw)
-            scenes = data.get("scenes", [])
+            scenes = _normalize_scenes(data.get("scenes", []))
             if scenes:
-                # Always pad/trim to exact count — never retry just because LLM gave fewer
-                data["scenes"] = _enforce_scene_count(scenes, scene_count, pillar, topic)
+                # Reject if the LLM returned scenes but left the text fields empty
+                has_content = any(s["text"] for s in scenes)
+                if not has_content:
+                    logger.warning(
+                        "generate_studio_script attempt=%d: all scene texts are empty — "
+                        "LLM probably used a different field name or returned a stub; retrying",
+                        attempt,
+                    )
+                    user_prompt += (
+                        "\n\nCRITICAL: The previous response had EMPTY scene text fields. "
+                        "Every scene MUST have at least 40 words of actual spoken narration "
+                        "in the 'text' field. Do not leave any text field empty or blank."
+                    )
+                    continue
+                # Trim overshoot; top up undershoot with REAL continuation scenes
+                # (a second LLM call writing the missing segments — never filler)
+                if len(scenes) > scene_count:
+                    scenes = scenes[:scene_count]
+                elif len(scenes) < scene_count:
+                    scenes = await _top_up_scenes(
+                        scenes, scene_count, script_system, user_prompt,
+                        pillar=pillar, topic=topic,
+                    )
+                data["scenes"] = scenes
+
+                # Caption/hashtags are often lost when the LLM response is truncated.
+                # Recover them with real script content, never leave them empty.
+                if not str(data.get("caption") or "").strip():
+                    data["caption"] = await _recover_caption(scenes, topic, pillar)
+                if not data.get("hashtags"):
+                    data["hashtags"] = _derive_hashtags(topic, pillar)
+
                 logger.info(
-                    "studio_script ok attempt=%d got=%d padded_to=%d",
-                    attempt, len(scenes), scene_count,
+                    "studio_script ok attempt=%d got=%d target=%d caption_len=%d",
+                    attempt, len(scenes), scene_count, len(data["caption"]),
                 )
                 return data
             logger.warning("generate_studio_script attempt=%d: got 0 scenes, retrying", attempt)
+            last_error = "AI returned a script with no scenes"
         except Exception as exc:
             logger.warning("generate_studio_script attempt=%d: %s", attempt, exc)
-    return _fallback_script(pillar, topic, scene_count)
+            last_error = f"{type(exc).__name__}: {exc}"
+
+    # No silent template fallback — a generic filler video is worse than an honest error.
+    raise ScriptGenerationError(
+        f"Script generation failed after 2 attempts ({last_error}). "
+        f"Check your API keys and internet connection, then try again."
+    )
 
 
-def _enforce_scene_count(scenes: list[dict], target: int, pillar: str, topic: str) -> list[dict]:
-    """Trim or pad scene list so it has exactly `target` entries."""
-    if len(scenes) == target:
+async def _top_up_scenes(
+    scenes: list[dict],
+    target: int,
+    script_system: str,
+    orig_user_prompt: str,
+    pillar: str,
+    topic: str,
+) -> list[dict]:
+    """Ask the LLM to write the MISSING scenes as a continuation of the script.
+
+    Truncated responses (token limits) are the main reason scenes go missing.
+    This writes real continuation content — new facts, deeper detail — never
+    generic padding. Best-effort: if the top-up call fails, the shorter script
+    is returned as-is (shorter informative video beats filler).
+    """
+    missing = target - len(scenes)
+    if missing <= 0:
         return scenes
-    if len(scenes) > target:
-        return scenes[:target]
 
-    fallback_kw = (pillar.split()[0] if pillar and pillar.split() else "content")
-    bridge_texts = [
-        f"Here's another perspective worth knowing about {topic}.",
-        f"Let's look at this from a different angle entirely.",
-        f"There's more to this story that most people don't know.",
-        f"Here's what the research actually shows on this topic.",
-        f"This is where things get especially interesting.",
-        f"The impact here is bigger than most people realise.",
-        f"One thing that often gets overlooked is the broader context.",
-        f"Let's break this down so it's easy to understand.",
-        f"Share this with someone who needs to hear it.",
-        f"Follow for more content like this every week.",
-    ]
-    existing = list(scenes) if scenes else [{"idx": 0, "text": topic, "keywords": [fallback_kw]}]
-    n_existing = len(existing)
-    start_idx = len(scenes)
-    for i in range(start_idx, target):
-        src = existing[i % n_existing]
-        scenes.append({
-            "idx": i,
-            "text": bridge_texts[i % len(bridge_texts)],
-            "keywords": src.get("keywords", [fallback_kw, "content"]),
-        })
-    logger.info("scene padding: %d to %d scenes for target duration", start_idx, target)
+    existing_summary = "\n".join(
+        f"[{s['idx']}] {s['text'][:120]}" for s in scenes
+    )
+    continue_prompt = (
+        f"{orig_user_prompt}\n\n"
+        f"YOU ALREADY WROTE these {len(scenes)} segments (summaries):\n{existing_summary}\n\n"
+        f"Now write ONLY the remaining {missing} segments, idx {len(scenes)} through {target - 1}, "
+        f"continuing the same script with NEW facts and angles not covered above. "
+        f"Do NOT repeat earlier content. Return ONLY a JSON object with a \"scenes\" array "
+        f"containing exactly {missing} objects (idx, text, keywords). No caption/hashtags needed."
+    )
+    try:
+        raw, used_template = await llm_router.generate_with_fallback(
+            script_system, continue_prompt, pillar=pillar, topic=topic
+        )
+        if used_template:
+            raise RuntimeError("all providers down during top-up")
+        from backend.utils import strip_fences as _strip_fences
+        extra = _normalize_scenes(_tolerant_json(_strip_fences(raw.strip())).get("scenes", []))
+        extra = [s for s in extra if s["text"]][:missing]
+        for j, s in enumerate(extra):
+            s["idx"] = len(scenes) + j
+        scenes = scenes + extra
+        logger.info("top_up_scenes: added %d scenes (now %d of %d)", len(extra), len(scenes), target)
+    except Exception as exc:
+        logger.warning("top_up_scenes failed (%s) — keeping %d scenes", exc, len(scenes))
     return scenes
 
 
-def _fallback_script(pillar: str, topic: str, scene_count: int = 6) -> dict:
-    kw = topic.split()[0] if topic.split() else pillar
-    base_lines = [
-        f"Today we're covering an important topic: {topic}.",
-        f"This is something that's gaining attention in the {pillar} space right now.",
-        f"Here's what the latest information tells us about this subject.",
-        f"Understanding this could make a real difference in how you approach {pillar}.",
-        f"The key insight here is something most people overlook entirely.",
-        f"Let's break down exactly what this means for you and why it matters.",
-        f"Experts in the field have highlighted this as a major point of interest.",
-        f"Here's how you can apply this knowledge starting today.",
-        f"Many people have already seen results by acting on this information.",
-        f"Share this with someone who needs to know about it.",
-        f"Follow for more content like this — new videos every week.",
-        f"Stay informed and stay ahead — that's why we're here.",
+async def _recover_caption(scenes: list[dict], topic: str, pillar: str) -> str:
+    """Build an Instagram caption when the LLM response lost it (truncation).
+
+    Tries one small LLM call first; falls back to composing from the actual
+    script content — real narration text, not generic filler.
+    """
+    try:
+        raw, used_template = await llm_router.generate_with_fallback(
+            "You write Instagram captions. Return ONLY the caption text — no JSON, no quotes, "
+            "no explanation. 80-140 words: hook line, 2-3 informative sentences drawn from the "
+            "provided script, then a short call-to-action.",
+            f"TOPIC: {topic}\n\nSCRIPT:\n" + "\n".join(s["text"] for s in scenes[:4]),
+            pillar=pillar, topic=topic,
+        )
+        if not used_template and raw.strip():
+            return raw.strip()[:2200]
+    except Exception as exc:
+        logger.warning("caption recovery LLM call failed: %s", exc)
+    # Compose from the script itself — first hook sentence + follow-up + CTA
+    first = scenes[0]["text"] if scenes else topic
+    hook = first.split(". ")[0][:180]
+    return f"{hook}.\n\n{topic}\n\nFollow for more — new videos every week!"
+
+
+def _derive_hashtags(topic: str, pillar: str) -> list[str]:
+    """Derive hashtags from the actual topic/pillar words + platform staples."""
+    words = [
+        re.sub(r"[^a-z0-9]", "", w.lower())
+        for w in (topic.split() + pillar.replace("_", " ").split())
     ]
-    # Cycle base lines if scene_count exceeds the template
-    lines = [base_lines[i % len(base_lines)] for i in range(scene_count)]
-    scenes = [{"idx": i, "text": t, "keywords": [kw, "trending"]}
-              for i, t in enumerate(lines)]
-    return {
-        "pillar": pillar, "character_used": "Host",
-        "scenes": scenes,
-        "caption": f"{topic}\n\n{lines[0]} {lines[1]}\n\nFollow for more! #reels #viral #fyp #trending",
-        "hashtags": ["reels", "viral", "fyp", "trending", "foryoupage", "contentcreator",
-                     "shortvideo", "instagramreels", "socialmedia", "learnontiktok",
-                     "facts", "informative", "mustwatch", "explore", "knowledge",
-                     "dailycontent", "tiktoklearn", "reelsvideo", "share", "follow"],
-        "_fallback": True,
-    }
+    topical = [w for w in words if len(w) > 3 and w not in _STOP_WORDS][:8]
+    staples = ["reels", "viral", "fyp", "learnontiktok", "didyouknow", "facts",
+               "educational", "explore", "trending", "knowledge"]
+    seen: set[str] = set()
+    return [t for t in topical + staples if not (t in seen or seen.add(t))][:20]
 
 
 # ── Asset helpers ─────────────────────────────────────────────────────────────
@@ -456,66 +618,29 @@ _STOP_WORDS = {
 }
 
 
-def _build_pexels_queries(
-    keywords: list[str],
-    scene_text: str,
-    topic: str = "",
-) -> list[tuple[str, str]]:
-    """Return (query, orientation) pairs to try in order (most specific first).
+def _slug_words(video: dict) -> set[str]:
+    """Extract descriptive words from a Pexels video URL slug.
 
-    Strategy:
-    1. LLM keywords as-is (most specific)
-    2. Topic + first keyword (grounds generic keywords to the topic)
-    3. Scene text words (extra coverage from narration content)
-    4. Topic alone as last resort (guarantees topic relevance)
+    Pexels clip URLs describe the content, e.g.
+    https://www.pexels.com/video/time-lapse-of-night-sky-with-stars-857195/
+    — the slug is the only per-clip content descriptor the search API returns,
+    so it's what we score relevance against.
     """
-    queries: list[tuple[str, str]] = []
-    kws = [k.strip() for k in keywords if k and k.strip()]
+    url = (video.get("url") or "").lower()
+    tail = url.rstrip("/").rsplit("/", 1)[-1]
+    return {w for w in re.findall(r"[a-z]+", tail) if len(w) > 2}
 
-    # Extract 2-3 meaningful topic words to use as a grounding prefix
-    topic_words = [
-        w.strip(".,!?;:").lower()
-        for w in topic.split()
-        if len(w) > 3 and w.strip(".,!?;:").lower() not in _STOP_WORDS
-    ][:3]
-    topic_prefix = " ".join(topic_words)
 
-    if kws:
-        # Primary: exact LLM keywords (portrait first, landscape fallback)
-        full_kw = " ".join(kws[:3])
-        queries.append((full_kw, "portrait"))
-        queries.append((full_kw, "landscape"))
-
-        # Secondary: topic + first keyword — grounds generic keywords to the topic
-        if topic_prefix and topic_prefix.lower() not in full_kw.lower():
-            queries.append((f"{topic_prefix} {kws[0]}", "portrait"))
-            queries.append((f"{topic_prefix} {kws[0]}", "landscape"))
-
-    # Tertiary: meaningful words from scene narration
-    if scene_text:
-        words = [
-            w.strip(".,!?;:()\"'").lower()
-            for w in scene_text.split()
-            if len(w) > 4 and w.strip(".,!?;:()\"'").lower() not in _STOP_WORDS
-        ][:6]
-        if words:
-            text_q = " ".join(words[:4])
-            queries.append((text_q, "portrait"))
-            queries.append((text_q, "landscape"))
-
-    # Last resort: topic itself — always relevant even if generic
-    if topic_prefix:
-        queries.append((topic_prefix, "portrait"))
-        queries.append((topic_prefix, "landscape"))
-
-    # De-duplicate while preserving order
-    seen: set[tuple[str, str]] = set()
-    deduped = []
-    for item in queries:
-        if item not in seen:
-            seen.add(item)
-            deduped.append(item)
-    return deduped
+def _relevance_score(video: dict, terms: set[str]) -> int:
+    """Count how many search terms appear in the clip's descriptive slug."""
+    words = _slug_words(video)
+    score = 0
+    for t in terms:
+        if t in words:
+            score += 1
+        elif len(t) >= 5 and any(w.startswith(t) or t.startswith(w) for w in words if len(w) >= 5):
+            score += 1  # singular/plural and stem variants (satellite/satellites)
+    return score
 
 
 async def _fetch_pexels_clip(
@@ -526,15 +651,15 @@ async def _fetch_pexels_clip(
     min_duration: float = 0.0,
 ) -> Path | None:
     """
-    Fetch a Pexels clip that is:
-    - Unique within this job (exclude set)
-    - Visually different across runs (random page + shuffled results)
-    - Long enough not to loop obviously (min_duration filter)
-
-    Key design decisions:
-    - Search LANDSCAPE (2-3x more clips than portrait) then crop to portrait in FFmpeg
-    - Randomise page (1-5) on every call so repeated queries yield different clips
-    - Shuffle the result list before iterating so the first non-excluded clip varies
+    Fetch a Pexels clip that MATCHES the scene narration:
+    - Relevance first: page 1 (Pexels ranks by relevance), then each candidate is
+      scored by how many scene terms appear in its descriptive URL slug.
+    - Minimum-relevance gate: a clip with zero term overlap is NEVER used — returning
+      None lets the caller fall through to an AI-generated image built from the scene
+      keywords, which matches the narration better than random stock footage.
+    - Unique within this job (exclude set); variety across scenes comes from each
+      scene's different keywords plus random tie-breaking among equally-scored clips.
+    - Long enough not to loop obviously (min_duration filter).
     """
     api_key = await get_key("pexels")
     if not api_key:
@@ -543,7 +668,6 @@ async def _fetch_pexels_clip(
     exclude = exclude or set()
     _CLIPS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Build ordered list of (query, orientation) pairs — landscape first for variety
     kws = [k.strip() for k in keywords if k and k.strip()]
     topic_words = [
         w.strip(".,!?;:").lower()
@@ -553,36 +677,32 @@ async def _fetch_pexels_clip(
 
     queries: list[str] = []
     if kws:
-        queries.append(" ".join(kws[:2]))          # first 2 keywords
+        queries.append(" ".join(kws[:2]))          # first 2 keywords — most specific
         queries.append(kws[0])                      # just the first keyword
+        if topic_words:
+            queries.append(f"{' '.join(topic_words)} {kws[0]}")  # topic-anchored
     if topic_words:
-        queries.append(" ".join(topic_words))       # topic as anchor
-    # Scene text fallback
-    if scene_text:
-        words = [
-            w.strip(".,!?;:()\"'").lower()
-            for w in scene_text.split()
-            if len(w) > 4 and w.strip(".,!?;:()\"'").lower() not in _STOP_WORDS
-        ]
-        if words:
-            queries.append(" ".join(words[:3]))
+        queries.append(" ".join(topic_words))       # topic as last resort
 
     # De-duplicate queries
     seen_q: set[str] = set()
     unique_queries = [q for q in queries if q and not (q in seen_q or seen_q.add(q))]
 
+    # Terms used for relevance scoring: every meaningful word from keywords + topic
+    scene_terms = {
+        w for kw in kws for w in re.findall(r"[a-z]+", kw.lower()) if len(w) > 2
+    } | set(topic_words)
+
     for query in unique_queries:
         for orientation in ("landscape", "portrait"):
-            # Random page 1-5 so every call gets a different subset of results
-            page = random.randint(1, 5)
             try:
                 async with httpx.AsyncClient(timeout=15) as c:
                     resp = await c.get(
                         f"{_PEXELS_BASE}/search",
                         params={
                             "query": query,
-                            "per_page": 20,
-                            "page": page,
+                            "per_page": 25,
+                            "page": 1,          # page 1 = Pexels' most relevant results
                             "orientation": orientation,
                         },
                         headers={"Authorization": api_key},
@@ -590,10 +710,16 @@ async def _fetch_pexels_clip(
                     resp.raise_for_status()
                     videos = resp.json().get("videos", [])
 
-                # Shuffle so we don't always pick the same "top" clip from the page
-                random.shuffle(videos)
+                # Score every candidate by slug overlap with the scene's terms and
+                # try best-first. Random tie-break keeps repeated runs varied without
+                # sacrificing relevance.
+                scored = [(_relevance_score(v, scene_terms), random.random(), v) for v in videos]
+                scored.sort(key=lambda t: (-t[0], t[1]))
 
-                for video in videos:
+                for score, _, video in scored:
+                    if score < 1:
+                        break  # rest are all zero-relevance — reject, try next query
+
                     clip_dur = video.get("duration", 0)
                     if min_duration > 0 and clip_dur > 0 and clip_dur < min_duration * 0.4:
                         continue  # skip very short clips that would loop too visibly
@@ -603,7 +729,8 @@ async def _fetch_pexels_clip(
                         continue
 
                     if candidate.exists() and candidate.stat().st_size > 50_000:
-                        logger.info("pexels cache %s q=%r p=%d dur=%ss", candidate.name, query, page, clip_dur)
+                        logger.info("pexels cache %s q=%r score=%d dur=%ss",
+                                    candidate.name, query, score, clip_dur)
                         return candidate
 
                     files = [f for f in video.get("video_files", []) if f.get("file_type") == "video/mp4"]
@@ -619,15 +746,46 @@ async def _fetch_pexels_clip(
                                     f.write(chunk)
 
                     if candidate.stat().st_size > 50_000:
-                        logger.info("pexels dl %s q=%r orient=%s p=%d dur=%ss",
-                                    candidate.name, query, orientation, page, clip_dur)
+                        logger.info("pexels dl %s q=%r orient=%s score=%d dur=%ss",
+                                    candidate.name, query, orientation, score, clip_dur)
                         return candidate
                     candidate.unlink(missing_ok=True)
 
             except Exception as exc:
-                logger.warning("pexels q=%r orient=%s p=%d: %s", query, orientation, page, exc)
+                logger.warning("pexels q=%r orient=%s: %s", query, orientation, exc)
 
+    logger.info("pexels: no relevant clip for keywords=%r — falling back to generated image", kws)
     return None
+
+
+# ── Per-scene voice selection ─────────────────────────────────────────────────
+# Maps language → (female_voice, male_voice) using edge-tts voice IDs
+_VOICE_MAP: dict[str, tuple[str, str]] = {
+    "tl": ("fil-PH-BlessicaNeural", "fil-PH-AngeloNeural"),
+    "en": ("en-US-JennyNeural",     "en-US-GuyNeural"),
+    "es": ("es-MX-DaliaNeural",     "es-MX-JorgeNeural"),
+    "id": ("id-ID-GadisNeural",     "id-ID-ArdiNeural"),
+}
+# Filipino/Taglish gendered title words — used to detect which voice plays a scene
+_MALE_TITLES   = {"manong", "kuya", "tatay", "tito", "lolo", "guro", "ser", "sir"}
+_FEMALE_TITLES = {"ate", "nanay", "tita", "lola", "manang", "inay", "ina"}
+
+
+def _detect_scene_voice(text: str, default_voice: str, language: str = "tl") -> str:
+    """Return TTS voice for a scene based on gendered Filipino title words in the text.
+
+    Detects patterns like "Kuya Jun: ..." or a scene opening with "Manong Ronnie"
+    to assign the correct male/female voice. Falls back to default_voice when
+    no gender marker is found — preserving the single-host experience by default.
+    """
+    # Only scan the first 60 chars — narrator labels appear at the start of a scene
+    prefix = text[:60].lower()
+    words  = {w.strip(".,!?:;\"'()") for w in prefix.split()}
+    if words & _MALE_TITLES:
+        return _VOICE_MAP.get(language, _VOICE_MAP["en"])[1]
+    if words & _FEMALE_TITLES:
+        return _VOICE_MAP.get(language, _VOICE_MAP["en"])[0]
+    return default_voice
 
 
 _SCENE_COLORS = [
@@ -678,7 +836,14 @@ async def _fetch_scene_image(
         import random
         pexels_key = await get_key("pexels")
         if pexels_key:
-            query = _PEXELS_QUERIES.get(pillar, subject.split(",")[0].strip())
+            # Scene keywords FIRST — they describe what this scene narrates.
+            # The static pillar query is only a last resort (it ignores scene content).
+            if keywords:
+                query = " ".join(keywords[:2])
+            elif topic:
+                query = topic
+            else:
+                query = _PEXELS_QUERIES.get(pillar, subject.split(",")[0].strip())
             async with httpx.AsyncClient(timeout=20) as c:
                 r = await c.get(
                     "https://api.pexels.com/v1/search",
@@ -756,23 +921,42 @@ def _build_srt(scenes: list[dict]) -> str:
 
 
 async def _encode_studio_scene(scene: dict, job_id: str) -> Path:
-    """Encode one scene to portrait MP4. Uses Pexels clip if available, else image + pan."""
+    """Encode one scene to portrait MP4.
+
+    With clips: the scene duration is split into equal segments, one DIFFERENT clip
+    per segment, cut and concatenated — b-roll changes every few seconds instead of
+    one clip looping for the whole narration. A clip only loops as a last resort,
+    when it is shorter than its own segment.
+    With no clips: still image + pan/zoom effect.
+    """
     out = _TMP / f"{job_id}_sc{scene['idx']}.mp4"
     dur = max(scene["duration_s"] + 0.15, 1.5)
     d   = f"{dur:.3f}"
 
-    clip_path  = scene.get("clip_path")
+    clip_paths = [p for p in (scene.get("clip_paths") or []) if p and p.exists()]
     image_path = scene.get("image_path")
 
-    if clip_path and clip_path.exists():
-        # Portrait scale+crop the stock video, loop if shorter than audio, force 25fps
+    if clip_paths:
+        n = len(clip_paths)
+        seg = dur / n
         vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=25,setsar=1"
-        cmd = [
-            "ffmpeg", "-y",
-            "-stream_loop", "-1", "-i", str(clip_path),
-            "-i", str(scene["audio_path"]),
-            "-filter_complex", f"[0:v]{vf}[vout]",
-            "-map", "[vout]", "-map", "1:a",
+        cmd = ["ffmpeg", "-y"]
+        for p in clip_paths:
+            # -t caps how much of each input is read; -stream_loop only kicks in
+            # if the clip is shorter than its segment
+            cmd += ["-stream_loop", "-1", "-t", f"{seg + 0.5:.3f}", "-i", str(p)]
+        cmd += ["-i", str(scene["audio_path"])]
+
+        parts = [
+            f"[{i}:v]{vf},trim=duration={seg:.3f},setpts=PTS-STARTPTS[v{i}]"
+            for i in range(n)
+        ]
+        concat_in = "".join(f"[v{i}]" for i in range(n))
+        parts.append(f"{concat_in}concat=n={n}:v=1:a=0[vout]")
+
+        cmd += [
+            "-filter_complex", ";".join(parts),
+            "-map", "[vout]", "-map", f"{n}:a",
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             "-t", d, "-movflags", "+faststart",
@@ -822,7 +1006,10 @@ async def _concat_and_burn(scene_paths: list[Path], srt_path: Path | None, out_p
         raise RuntimeError(f"concat failed: {err.decode(errors='replace')[-400:]}")
 
     if srt_path and srt_path.exists() and srt_path.stat().st_size > 0:
-        srt_posix = srt_path.as_posix()
+        # Escape the Windows drive colon (P:/ → P\:/) — unescaped, the filter parser
+        # treats everything after it as the subtitles filter's next positional option
+        # (original_size), failing with "option 'original_size': Invalid argument".
+        srt_posix = srt_path.as_posix().replace(":", "\\:")
         sub_filter = (
             f"subtitles='{srt_posix}'"
             ":force_style='FontSize=38,FontName=Arial,PrimaryColour=&H00FFFFFF,"
@@ -867,6 +1054,7 @@ async def run_pipeline(
     hashtags: list[str],
     job_id: str,
     tts_voice: str = "fil-PH-BlessicaNeural",
+    language: str = "tl",
     account: dict | None = None,
 ) -> AsyncGenerator[dict, None]:
     """
@@ -883,46 +1071,17 @@ async def run_pipeline(
     used_clips: set[Path] = set()  # track per-job to avoid repeating clips
 
     try:
-        # ── Per-scene: visuals + TTS ──────────────────────────────────────────
+        # ── Per-scene: TTS first (duration decides clip count), then visuals ──
         for i, sc in enumerate(scenes):
             base_pct = 10 + (i * 60 // n_scenes)
 
             yield {"stage": "scene", "n": i + 1, "of": n_scenes,
-                   "msg": f"Scene {i+1}/{n_scenes}: fetching visuals...", "pct": base_pct}
+                   "msg": f"Scene {i+1}/{n_scenes}: generating audio...", "pct": base_pct}
 
-            # Try Pexels first — skip any clip already used in this job
-            keywords   = sc.get("keywords", [])
-            clip_path  = await _fetch_pexels_clip(
-                keywords,
-                exclude=used_clips,
-                scene_text=sc.get("text", ""),
-                topic=topic,
-                min_duration=8.0,   # skip clips <4s so looping isn't obvious
-            )
-            if clip_path:
-                used_clips.add(clip_path)
-            image_path = None
-            if clip_path:
-                src = "Pexels clip"
-            else:
-                if i > 0:
-                    await asyncio.sleep(0.4)
-                try:
-                    image_path = await _fetch_scene_image(
-                        pillar, i, job_id, topic=topic, keywords=keywords
-                    )
-                    src = "image"
-                except Exception as img_exc:
-                    logger.error("scene %d image fetch failed: %r", i, img_exc)
-                    raise RuntimeError(f"Scene {i+1} image fetch failed: {type(img_exc).__name__}: {img_exc}") from img_exc
-
-            yield {"stage": "scene", "n": i + 1, "of": n_scenes,
-                   "msg": f"Scene {i+1}/{n_scenes}: {src} ready — generating audio...",
-                   "pct": base_pct + (30 // n_scenes)}
-
-            # TTS audio
+            # TTS audio — pick voice per scene (gender detection) or use default
+            scene_voice = _detect_scene_voice(sc.get("text", ""), tts_voice, language)
             try:
-                audio_bytes, timestamps = await text_to_audio_with_timestamps(sc["text"], voice=tts_voice)
+                audio_bytes, timestamps = await text_to_audio_with_timestamps(sc["text"], voice=scene_voice)
             except Exception as tts_exc:
                 logger.error("scene %d TTS failed: %r", i, tts_exc)
                 audio_bytes, timestamps = b"", []
@@ -941,17 +1100,57 @@ async def run_pipeline(
                 await _make_silent_audio(audio_path, duration)
                 timestamps = []
 
+            yield {"stage": "scene", "n": i + 1, "of": n_scenes,
+                   "msg": f"Scene {i+1}/{n_scenes}: audio ready ({duration:.1f}s) — fetching visuals...",
+                   "pct": base_pct + (25 // n_scenes)}
+
+            # Fetch MULTIPLE distinct clips per scene so the b-roll changes every
+            # ~8s instead of one clip looping for the whole narration. Rotating the
+            # keyword list gives each sub-clip a different search focus, and the
+            # shared exclude set guarantees no clip appears twice anywhere in the video.
+            keywords = [k for k in (sc.get("keywords") or []) if k]
+            n_clips_wanted = min(4, max(1, round(duration / 8)))
+            seg_len = duration / n_clips_wanted
+            clip_paths: list[Path] = []
+            for k in range(n_clips_wanted):
+                kw_rot = keywords[k % len(keywords):] + keywords[:k % len(keywords)] if keywords else []
+                clip = await _fetch_pexels_clip(
+                    kw_rot,
+                    exclude=used_clips,
+                    scene_text=sc.get("text", ""),
+                    topic=topic,
+                    min_duration=seg_len,
+                )
+                if clip:
+                    used_clips.add(clip)
+                    clip_paths.append(clip)
+
+            image_path = None
+            if clip_paths:
+                src = f"{len(clip_paths)} clip(s)"
+            else:
+                if i > 0:
+                    await asyncio.sleep(0.4)
+                try:
+                    image_path = await _fetch_scene_image(
+                        pillar, i, job_id, topic=topic, keywords=keywords
+                    )
+                    src = "image"
+                except Exception as img_exc:
+                    logger.error("scene %d image fetch failed: %r", i, img_exc)
+                    raise RuntimeError(f"Scene {i+1} image fetch failed: {type(img_exc).__name__}: {img_exc}") from img_exc
+
             scene_data.append({
                 "idx":        i,
                 "text":       sc["text"],
-                "clip_path":  clip_path,
+                "clip_paths": clip_paths,
                 "image_path": image_path,
                 "audio_path": audio_path,
                 "timestamps": timestamps,
                 "duration_s": duration,
             })
             yield {"stage": "scene", "n": i + 1, "of": n_scenes,
-                   "msg": f"Scene {i+1}/{n_scenes}: audio ready ({duration:.1f}s)",
+                   "msg": f"Scene {i+1}/{n_scenes}: {src} ready",
                    "pct": base_pct + (55 // n_scenes)}
 
         # ── Encode scenes ─────────────────────────────────────────────────────
@@ -990,6 +1189,7 @@ async def run_pipeline(
             "filename": out_path.name,
             "caption": caption,
             "hashtags": hashtags,
+            "scenes": [{"idx": sd["idx"], "text": sd["text"]} for sd in scene_data],
         }
 
     except Exception as exc:
@@ -997,3 +1197,4 @@ async def run_pipeline(
         err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
         logger.error("studio_pipeline error job=%s: %s\n%s", job_id, err_msg, tb)
         yield {"stage": "error", "msg": err_msg, "pct": 100}
+

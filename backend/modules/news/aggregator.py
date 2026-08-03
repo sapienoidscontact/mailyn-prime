@@ -113,34 +113,66 @@ def _fetch_feed(feed: dict) -> list[dict]:
         return []
 
 
-async def fetch_for_pillar(pillar: str, max_results: int = 8) -> list[str]:
-    """
-    Fetch recent news headlines for a specific pillar using targeted Google News RSS.
-    Returns plain headline strings, newest first.
-    """
-    urls = _PILLAR_FEEDS.get(pillar, [])
+def _pillar_urls(pillar: str, extra_query: str = "") -> list[str]:
+    urls = list(_PILLAR_FEEDS.get(pillar, []))
     if not urls:
         # Custom pillar: build a Google News search from the pillar name
         query = pillar.replace("_", " ").lower().strip()
         encoded = quote_plus(query)
         urls = [f"https://news.google.com/rss/search?q={encoded}&hl=en-PH&gl=PH&ceid=PH:en"]
+    if extra_query:
+        # Topic-targeted feed gets searched FIRST — most relevant articles up front
+        encoded = quote_plus(extra_query.strip())
+        urls.insert(0, f"https://news.google.com/rss/search?q={encoded}&hl=en-PH&gl=PH&ceid=PH:en")
+    return urls
+
+
+def _strip_source_suffix(title: str) -> str:
+    # Strip the " - Source Name" suffix Google News appends
+    clean = re.sub(r"\s*[-–]\s*\S+\s*$", "", title).strip()
+    return clean or title
+
+
+async def fetch_for_pillar(pillar: str, max_results: int = 8) -> list[str]:
+    """
+    Fetch recent news headlines for a specific pillar using targeted Google News RSS.
+    Returns plain headline strings, newest first.
+    """
+    articles = await fetch_context_for_pillar(pillar, max_results=max_results)
+    headlines = [a["title"] for a in articles]
+    logger.info("fetch_for_pillar pillar=%s headlines=%d", pillar, len(headlines))
+    return headlines
+
+
+async def fetch_context_for_pillar(
+    pillar: str, max_results: int = 8, topic: str = ""
+) -> list[dict]:
+    """
+    Fetch recent articles (title + summary + source + url) for a pillar.
+    Unlike fetch_for_pillar, this keeps the article summaries so the LLM
+    has real information to write from, not just bare headlines.
+    """
+    urls = _pillar_urls(pillar, extra_query=topic)
     loop = asyncio.get_running_loop()
     fake_feeds = [{"name": pillar, "url": u} for u in urls]
     batches = await asyncio.gather(
         *[loop.run_in_executor(_executor, _fetch_feed, f) for f in fake_feeds]
     )
     seen: set[str] = set()
-    headlines: list[str] = []
+    articles: list[dict] = []
     for batch in batches:
         for article in batch:
-            title = article["title"]
-            if title not in seen:
-                seen.add(title)
-                # Strip the " - Source Name" suffix Google News appends
-                clean = re.sub(r"\s*[-–]\s*\S+\s*$", "", title).strip()
-                headlines.append(clean or title)
-    logger.info("fetch_for_pillar pillar=%s headlines=%d", pillar, len(headlines))
-    return headlines[:max_results]
+            title = _strip_source_suffix(article["title"])
+            if title in seen:
+                continue
+            seen.add(title)
+            article["title"] = title
+            articles.append(article)
+    logger.info(
+        "fetch_context_for_pillar pillar=%s topic=%r articles=%d",
+        pillar, topic, len(articles),
+    )
+    return articles[:max_results]
 
 
 async def fetch_all() -> list[dict]:

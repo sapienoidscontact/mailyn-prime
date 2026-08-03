@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File \"P:\\MailynPrime\\palawan-creator\\scripts\\watchdog.ps1\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

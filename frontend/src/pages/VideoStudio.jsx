@@ -279,6 +279,7 @@ export default function VideoStudio() {
 
   // Step 2: script
   const [scriptLoading, setScriptLoading] = useState(false)
+  const [scriptError,   setScriptError]   = useState('')
   const [scenes,        setScenes]        = useState([])     // [{idx,text,keywords}]
   const [caption,       setCaption]       = useState('')
   const [hashtags,      setHashtags]      = useState([])
@@ -339,6 +340,7 @@ export default function VideoStudio() {
     const topic = selectedTopic || customTopic.trim() || `Trending topics in ${pillar || 'this category'}`
     setSelectedTopic(topic)
     setScriptLoading(true)
+    setScriptError('')
     setStep('script')
     try {
       const res  = await fetch('/api/video/studio/script', {
@@ -347,14 +349,18 @@ export default function VideoStudio() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Script generation failed')
-      setScenes(data.scenes || [])
+      const loaded = data.scenes || []
+      const hasContent = loaded.some(s => s.text?.trim())
+      if (!hasContent && loaded.length > 0) {
+        setScriptError('Script loaded but scene text is empty — the LLM may have timed out or returned a bad response. Try regenerating.')
+      }
+      setScenes(loaded)
       setCaption(data.caption || '')
       setHashtags(data.hashtags || [])
       setCharUsed(data.character_used || '')
     } catch (e) {
-      setScenes(Array.from({ length: 6 }, (_, i) => ({
-        idx: i, text: '', keywords: [],
-      })))
+      setScriptError(`Script generation failed: ${e.message}`)
+      setScenes([])
     }
     setScriptLoading(false)
   }
@@ -394,6 +400,7 @@ export default function VideoStudio() {
           setFilename(event.filename)
           setFinalCaption(event.caption || caption)
           setFinalTags(event.hashtags || hashtags)
+          if (event.scenes?.length) setScenes(event.scenes)
           setTimeout(() => setStep('result'), 600)
         }
         if (event.stage === 'error') {
@@ -439,7 +446,7 @@ export default function VideoStudio() {
     setDurationH(0); setDurationM(1); setDurationS(0)
     const fp = active?.pillars?.[0]
     if (fp) setPillar(pillarMeta(fp, 0).label || fp)
-    setScenes([]); setCaption(''); setHashtags([]); setCharUsed('')
+    setScenes([]); setCaption(''); setHashtags([]); setCharUsed(''); setScriptError('')
     setProgressLines([]); setPct(0); setGenError('')
     setFilename(''); setFinalCaption(''); setFinalTags([]); setPostResult(null)
   }
@@ -622,6 +629,17 @@ export default function VideoStudio() {
             </div>
           ) : (
             <>
+              {/* Script error / empty-text warning */}
+              {scriptError && (
+                <div className="bg-red-900/20 border border-red-700/40 rounded-xl px-4 py-3 space-y-2">
+                  <p className="text-sm text-red-400">{scriptError}</p>
+                  <button onClick={goToScript}
+                    className="text-xs text-emerald-400 hover:text-emerald-300 underline">
+                    Try again
+                  </button>
+                </div>
+              )}
+
               {/* Script info */}
               <div className="bg-gray-800 rounded-xl p-4 flex items-center gap-3">
                 <div className="w-8 h-8 bg-emerald-900/50 rounded-full flex items-center justify-center text-sm">
@@ -748,6 +766,26 @@ export default function VideoStudio() {
               ~{estGenMinutes(calcScenes(totalSecs))} min estimated · AI images + TTS + FFmpeg per scene
             </p>
           </div>
+
+          {/* Script preview while generating */}
+          {scenes.length > 0 && (
+            <div className="bg-gray-800/60 rounded-xl p-4 space-y-2">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                Script being rendered — {scenes.length} scenes
+              </p>
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {scenes.map((sc, i) => (
+                  <div key={sc.idx ?? i} className="flex gap-2 text-xs">
+                    <span className="flex-shrink-0 w-4 h-4 bg-gray-700 text-gray-500 rounded-full
+                                     flex items-center justify-center text-[9px] font-bold mt-0.5">
+                      {i + 1}
+                    </span>
+                    <p className="text-gray-500 leading-relaxed line-clamp-2">{sc.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -780,6 +818,27 @@ export default function VideoStudio() {
               </button>
             </div>
           </div>
+
+          {/* Script used */}
+          {scenes.length > 0 && (
+            <div className="bg-gray-800 rounded-xl p-5 space-y-3">
+              <p className="text-sm font-medium text-gray-300">
+                Script
+                <span className="ml-2 text-xs text-gray-600 font-normal">{scenes.length} scenes</span>
+              </p>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {scenes.map((sc, i) => (
+                  <div key={sc.idx ?? i} className="flex gap-2 text-xs">
+                    <span className="flex-shrink-0 w-5 h-5 bg-emerald-900/60 text-emerald-500
+                                     rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5">
+                      {i + 1}
+                    </span>
+                    <p className="text-gray-400 leading-relaxed">{sc.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Caption editor */}
           <div className="bg-gray-800 rounded-xl p-5 space-y-2">

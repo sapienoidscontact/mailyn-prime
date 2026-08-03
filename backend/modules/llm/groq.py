@@ -28,11 +28,11 @@ if _GROQ_PREFERRED:
     _GROQ_MODEL_CHAIN.append(_GROQ_PREFERRED)
 
 _GROQ_MODEL_CHAIN += [
-    "qwen-qwq-32b",            # QwQ 32B — strong reasoning, free tier
-    "qwq-32b",                 # alternate ID for QwQ 32B on some Groq regions
-    "llama-3.3-70b-versatile", # DEPRECATED 2026-08-16, still usable until then
-    "llama-3.1-70b-versatile", # older but stable fallback
+    "llama-3.3-70b-versatile", # confirmed working (deprecated 2026-08-16, still usable)
+    "llama-3.1-70b-versatile", # older stable fallback
+    "qwen-qwq-32b",            # returns 400 on some accounts — skip if unavailable
     "gemma2-9b-it",            # last-resort small model
+    # "qwq-32b" removed — 404 Not Found on Groq
 ]
 # Deduplicate while preserving order
 _seen: set[str] = set()
@@ -45,7 +45,7 @@ for _m in _GROQ_MODEL_CHAIN:
 _RATE_LIMIT_RETRIES = 3
 _RATE_LIMIT_BACKOFF = [5, 15, 30]   # seconds to wait before each retry
 
-# Status codes that mean "this model doesn't exist on your account" — skip it
+# Status codes that mean "this model is unavailable on your account" — skip it
 _SKIP_CODES = {400, 404}
 
 
@@ -67,7 +67,7 @@ async def _call_model(
             {"role": "user",   "content": user_prompt},
         ],
         "temperature": temperature,
-        "max_tokens":  4096,
+        "max_tokens":  12000,  # long scripts truncate at 8k, dropping scenes + caption
     }
 
     for attempt in range(_RATE_LIMIT_RETRIES):

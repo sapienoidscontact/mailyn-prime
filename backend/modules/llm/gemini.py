@@ -6,16 +6,24 @@ from backend.modules.api_keys.vault import get_key
 
 logger = logging.getLogger(__name__)
 
-# Model is configurable via GEMINI_MODEL env var; defaults to 2.5-flash.
-# Override example:  GEMINI_MODEL=gemini-1.5-flash
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+# Model is configurable via GEMINI_MODEL env var; defaults to 3.5-flash (current GA).
+# Override example:  GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 
 # Ordered list of model names to try — if the preferred model is 403/404
 # (not available on this key's project), fall back automatically.
+# Lifecycle as of July 2026:
+#   gemini-3.5-flash      — GA, current latest, free tier available
+#   gemini-2.5-flash      — GA, still valid, superseded by 3.5
+#   gemini-3.1-flash-lite — GA (preview was retired July 9 2026), lightweight fallback
+# REMOVED (deprecated/dead):
+#   gemini-1.5-flash      — discontinued, returns 404
+#   gemini-1.5-flash-8b   — discontinued, returns 404
 _MODEL_FALLBACKS = [
     GEMINI_MODEL,
-    "gemini-1.5-flash",
-    "gemini-1.5-flash-8b",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
 ]
 # Deduplicate while preserving order
 _seen: set[str] = set()
@@ -36,10 +44,12 @@ async def _call(api_key: str, system_prompt: str, user_prompt: str, temperature:
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [{"parts": [{"text": user_prompt}]}],
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": 8000},
+        # 16k output: long-video scripts (many scenes × 70+ words as JSON) were being
+        # truncated at 8k, silently dropping the trailing scenes and the caption
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": 16384},
     }
     last_exc: Exception | None = None
-    async with httpx.AsyncClient(timeout=60) as client:
+    async with httpx.AsyncClient(timeout=50) as client:
         for model in _MODELS:
             try:
                 resp = await client.post(f"{_url(model)}?key={api_key}", json=payload)

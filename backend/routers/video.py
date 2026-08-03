@@ -10,6 +10,7 @@ from backend.modules.video.assembler import assemble
 from backend.modules.video.scene_builder import build_video
 from backend.modules.video.studio_pipeline import (
     suggest_topics, generate_studio_script, run_pipeline, _CLIPS_DIR,
+    ScriptGenerationError,
 )
 from backend.modules.accounts.manager import get_account
 from backend.config import PILLARS, MEDIA_DIR
@@ -65,12 +66,16 @@ async def api_studio_topics(req: TopicsRequest):
 async def api_studio_script(req: ScriptRequest):
     """Generate a script + caption + hashtags scaled to the requested duration."""
     account = get_account(req.account_id) if req.account_id else None
-    data = await generate_studio_script(
-        req.pillar, req.topic,
-        language=req.language,
-        account=account,
-        target_duration_secs=max(15, req.target_duration_secs),
-    )
+    try:
+        data = await generate_studio_script(
+            req.pillar, req.topic,
+            language=req.language,
+            account=account,
+            target_duration_secs=max(15, req.target_duration_secs),
+        )
+    except ScriptGenerationError as exc:
+        # Honest failure beats a silently generated filler video
+        raise HTTPException(status_code=502, detail=str(exc))
     return data
 
 
@@ -84,6 +89,7 @@ async def api_studio_start(req: StudioStartRequest):
         "scenes":               req.scenes,
         "caption":              req.caption,
         "hashtags":             req.hashtags,
+        "language":             req.language,
         "tts_voice":            req.tts_voice,
         "account_id":           req.account_id,
         "target_duration_secs": max(15, req.target_duration_secs),
@@ -109,6 +115,7 @@ async def api_studio_stream(job_id: str):
             hashtags=params["hashtags"],
             job_id=job_id,
             tts_voice=params.get("tts_voice", "en-US-JennyNeural"),
+            language=params.get("language", "en"),
             account=account,
         ):
             yield f"data: {json.dumps(event)}\n\n"

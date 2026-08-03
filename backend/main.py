@@ -26,6 +26,26 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s — %(message)s",
 )
 
+# Always ALSO log to a rotating file, no matter how the backend was launched.
+# The Electron launcher captures stderr into backend-err.log, but a manually
+# started dev server (uvicorn --reload from a terminal) would otherwise leave
+# no log trail at all — which makes production issues undebuggable.
+def _attach_file_log() -> None:
+    try:
+        from logging.handlers import RotatingFileHandler
+        log_dir = Path(os.environ.get("TEMP", ".")) / "PalawanCreator"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            log_dir / "backend-app.log",
+            maxBytes=2_000_000, backupCount=2, encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s — %(message)s"))
+        logging.getLogger().addHandler(handler)
+    except Exception as exc:  # never let logging setup break startup
+        logging.getLogger(__name__).warning("file log setup failed: %s", exc)
+
+_attach_file_log()
+
 _START_TIME = time.time()
 
 

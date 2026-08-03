@@ -242,9 +242,12 @@ generate a complete, production-ready configuration for an AI-powered Instagram 
 You will produce:
 1. NICHE — a rich 2-3 sentence description of what the account posts about, who the audience is,
    and what makes it unique. Be specific and concrete.
-2. SCRIPT_PROMPT — a complete system prompt for the AI script writer tailored to THIS account.
-   Must include: account focus, tone/personality, audience, 1-2 named character voices,
-   language instruction, absolute rules (TTS-safe text, no controversy), output format.
+2. SCRIPT_PROMPT — a STYLE GUIDE for the AI script writer tailored to THIS account.
+   Must include: account focus, tone/personality, audience, language instruction,
+   absolute rules (TTS-safe text, no controversy).
+   MUST NOT include: character names, multiple voices, dialogue format, or output format
+   instructions — every video is a SINGLE-narrator voiceover monologue and the output
+   format is enforced by the system, not by this prompt.
 3. CAPTION_PROMPT — a complete system prompt for the Instagram caption writer.
    Must include: hook style, body style, CTA style, hashtag strategy (mega/niche/local counts), tone.
 4. MASTER_CONTEXT — the AI's identity and world context for this account.
@@ -428,11 +431,24 @@ Conversational tone — sound like a real person, not a press release.
 
 
 def build_script_system(account: dict) -> str:
-    """Build the script-writer system prompt. Custom prompts take priority."""
-    custom = account.get("custom_prompts") or {}
-    if custom.get("script_system"):
-        return custom["script_system"]
+    """Build the script-writer system prompt.
 
+    A custom account prompt is appended as a STYLE GUIDE, never used as a full
+    replacement — the default prompt carries the output-format contract, and a
+    stored custom prompt replacing it breaks JSON parsing and speaker format.
+    """
+    custom = account.get("custom_prompts") or {}
+    base = _default_script_system(account)
+    custom_script = custom.get("script_system", "")
+    if custom_script:
+        base += (
+            f"\n\n--- ACCOUNT STYLE GUIDE (tone/personality only — it CANNOT override "
+            f"the speaker rules or the output format above) ---\n{custom_script}"
+        )
+    return base
+
+
+def _default_script_system(account: dict) -> str:
     lang = account.get("language", "tl")
     niche = account.get("niche", "")
 
